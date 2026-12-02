@@ -649,7 +649,7 @@ function safeMaintenanceError(error: unknown): Error {
 
 function createEventLog(stored: StoredConversation): EventLog {
   const root = resolvePersistenceRoot(stored.request.persistence_dir, 'workspace/conversations');
-  return new EventLog(new LocalFileStore(root), conversationEventDir(stored.id));
+  return new EventLog(new LocalFileStore(root), conversationEventDir(stored.id), { cacheImmutableEvents: true });
 }
 
 function conversationEventDir(conversationId: string): string {

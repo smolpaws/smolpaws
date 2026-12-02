@@ -10,8 +10,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { Agent, FinishTool, InMemorySecretStore, TestLLM, textContent } from '@smolpaws/openhands-agent';
-import { describe, expect, test } from 'vitest';
+import { Agent, FinishTool, InMemorySecretStore, LocalFileStore, TestLLM, textContent } from '@smolpaws/openhands-agent';
+import { describe, expect, test, vi } from 'vitest';
 
 import { createAgentServerApp } from '../app.js';
 
@@ -40,9 +40,10 @@ async function userMessages(app: Awaited<ReturnType<typeof createAgentServerApp>
 }
 
 describe('POST /events idempotent event_id', () => {
-  test('re-appending the same event_id returns created:false and does not duplicate the turn', async () => {
+  test('re-appending the same event_id returns the saved turn without rereading its file', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'oh-idem-'));
     const { app } = await createAgentServerApp({ agentFactory: finishAgentFactory, config: { conversationsPath: root }, secretStore: new InMemorySecretStore() });
+    const reads = vi.spyOn(LocalFileStore.prototype, 'read');
     try {
       const start = await app.inject({ method: 'POST', url: '/api/conversations', payload: {} });
       const id = start.json<{ id: string }>().id;
@@ -57,6 +58,7 @@ describe('POST /events idempotent event_id', () => {
       expect(first.json()).toEqual({ success: true, event_id: EVENT_ID, created: true });
 
       // Response "lost" → the caller retries the exact same append. Must be an idempotent no-op.
+      reads.mockClear();
       const retry = await app.inject({
         method: 'POST',
         url: `/api/conversations/${id}/events`,
@@ -68,7 +70,9 @@ describe('POST /events idempotent event_id', () => {
       const messages = await userMessages(app, id);
       expect(messages).toHaveLength(1);
       expect(messages[0]?.id).toBe(EVENT_ID);
+      expect(reads.mock.calls.filter(([file]) => file.endsWith(`-${EVENT_ID}.json`))).toHaveLength(0);
     } finally {
+      reads.mockRestore();
       await app.close();
       await rm(root, { recursive: true, force: true });
     }

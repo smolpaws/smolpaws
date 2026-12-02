@@ -27,6 +27,6 @@
   "sideEffects": false,
   "_smolpawsProvenance": {
     "source": "github.com/smolpaws/openhands-agent",
-    "gitCommit": "b3407431840c9d1fc28ea1a16988c97912f87a2a"
+    "gitCommit": "59ef7e3b2a9fd7cfab47012a8c739e552ea422e8"
   }
 }
