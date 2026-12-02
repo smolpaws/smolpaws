@@ -14,8 +14,11 @@ export declare class EventLog {
     private readonly idToIndex;
     private readonly indexToId;
     private readonly eventCache;
+    private readonly cacheImmutableEvents;
     private lengthValue;
-    constructor(fs: FileStore, dirPath?: string);
+    constructor(fs: FileStore, dirPath?: string, options?: {
+        readonly cacheImmutableEvents?: boolean;
+    });
     get length(): number;
     getIndex(eventId: string): number;
     has(eventId: string): boolean;
