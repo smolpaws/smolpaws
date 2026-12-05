@@ -56,3 +56,6 @@ Cache API dedupe stays. With `DB`, D1 receipts replace the Cache API dedupe. Con
 npm test --prefix apps/github            # unit + module tests (real D1/R2 via Miniflare)
 npm run test:e2e --prefix apps/github    # bundled Worker in workerd, fake GitHub and providers
 ```
+
+Live proof against the real provider APIs: add the `router-live` label to a same-repo PR
+(`.github/workflows/mention-router-live.yml`, LLM environment). It posts a sanitized summary on the PR.
