@@ -142,6 +142,7 @@ const SCRUB_CASES: Array<{ name: string; input: string; secret: string; keep?: s
   { name: 'aws secret uppercase json', input: '"AWS_SECRET_ACCESS_KEY": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"', secret: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' },
   { name: 'slack bot token', input: SLACK_BOT, secret: SLACK_BOT },
   { name: 'slack user token', input: `use ${SLACK_USER}`, secret: SLACK_USER },
+  { name: 'masked key echoed by a provider', input: 'Incorrect API key provided: sk-proj-' + '*'.repeat(40) + 'MV4A. See docs', secret: 'MV4A', keep: 'See docs' },
   { name: 'google api key', input: 'AIzaSyD-1234567890abcdefghijklmnopqrstu', secret: 'AIzaSyD-1234567890abcdefghijklmnopqrstu' },
   { name: 'jwt', input: `cookie ${JWT};`, secret: JWT, keep: 'cookie' },
   { name: 'pem private key', input: `before\n${PEM}\nafter`, secret: 'MIIEowIBAAKCAQEAx9', keep: 'after' },

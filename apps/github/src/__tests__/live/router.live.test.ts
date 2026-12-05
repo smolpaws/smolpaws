@@ -100,7 +100,9 @@ describe('mention router LIVE against the real provider APIs', { skip: !LIVE && 
     }
     if (OPENAI_KEY) providers.push('codex');
     summary.providersRun = providers;
-    summary.providersNotRun = (['claude', 'codex'] as const).filter((p) => !providers.includes(p)).map((p) => `${p}: no API key in this environment`);
+    summary.providersNotRun = (['claude', 'codex'] as const)
+      .filter((p) => !providers.includes(p) && !(p === 'claude' && summary.setupError))
+      .map((p) => `${p}: no API key in this environment`);
 
     world = await startWorld(bundleWorker(), mkdtempSync(join(tmpdir(), 'router-live-')), undefined, undefined, { liveProviders: true, bindings });
     world.github.addRepo(SDK, SDK_ID);

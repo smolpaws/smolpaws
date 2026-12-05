@@ -56,6 +56,8 @@ const SCRUB_RULES: ScrubRule[] = [
   { kind: "github", re: /\bgh[pousr]_[A-Za-z0-9]{20,}/g },
   { kind: "anthropic", re: /\bsk-ant-[A-Za-z0-9_-]{10,}/g },
   { kind: "openai", re: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{16,}/g },
+  // Providers echo keys masked ("sk-proj-****…MV4A"); the visible tail still identifies the key.
+  { kind: "masked_key", re: /\b(?:sk|ghp|gho|ghu|ghs|github_pat|xox[a-z])[-_][A-Za-z0-9_-]*\*{4,}[A-Za-z0-9]{0,8}/g },
   { kind: "aws", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   {
     kind: "aws",
