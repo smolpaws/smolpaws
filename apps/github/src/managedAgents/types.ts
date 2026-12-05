@@ -195,7 +195,12 @@ export interface Ledger {
   release(lease: Lease): Promise<boolean>;
   /** Operator-facing: rows in OPERATOR_STATES whose operator_notified != state. */
   pendingOperatorNotices(limit: number): Promise<RouterRequest[]>;
-  markOperatorNotified(requestId: string, state: RequestState): Promise<void>;
+  /**
+   * Compare-and-set on operator_notified: sets it to `state` only if it still equals
+   * `expected`. Returns true if this caller won. Claim before sending, revert on failure,
+   * so concurrent ticks never send the same notice twice.
+   */
+  markOperatorNotified(requestId: string, state: RequestState | null, expected: string | null): Promise<boolean>;
   /** Active rows for the same thread+provider (serialization check / status). */
   listForThread(repoId: number, threadNumber: number): Promise<RouterRequest[]>;
   /** Direct-intake status lookup. */

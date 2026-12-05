@@ -11,6 +11,7 @@ import { productContext, type ProductContextOptions } from './context.js';
 import { productCondenserProfileSelection, productProfileSelection, type ProductModelOptions } from './models.js';
 import { loadScheduledAgent, type ScheduledAgentOptions } from './scheduledAgents.js';
 import { scheduledAgentTools, type SlackCheckerFactory } from './scheduledAgentTools.js';
+import { routerTools, type RouterToolOptions } from './routerTools.js';
 import type * as Sdk from '../../../packages/openhands-agent-server/vendor/openhands-agent/dist/index.js';
 const sdk = createRequire(import.meta.url)('../../../packages/openhands-agent-server/vendor/openhands-agent/dist/index.cjs') as typeof Sdk;
 
@@ -26,7 +27,7 @@ function productLane(scheduler: TaskScheduler, stored: StoredConversation): Sche
   return lane;
 }
 
-export function productTools(scheduler: TaskScheduler, options: { scheduledAgents?: ScheduledAgentOptions; slackCheckerFactory?: SlackCheckerFactory } = {}): ProfileToolConfigurator {
+export function productTools(scheduler: TaskScheduler, options: { scheduledAgents?: ScheduledAgentOptions; slackCheckerFactory?: SlackCheckerFactory; router?: RouterToolOptions } = {}): ProfileToolConfigurator {
   return (tools, { stored }) => {
     const lane = productLane(scheduler, stored);
     const scheduled = loadScheduledAgent(stored.id, scheduler, options.scheduledAgents);
@@ -56,6 +57,8 @@ export function productTools(scheduler: TaskScheduler, options: { scheduledAgent
         },
       }));
     }
+    // Hosted mention router (ask_codex/ask_claude/router_request_status); offered only when SMOLPAWS_ROUTER_URL is set.
+    for (const tool of routerTools(stored.id, options.router)) all.set(tool.name, tool);
     if (scheduled) {
       for (const tool of scheduledAgentTools(scheduler, stored.id, scheduled, options.slackCheckerFactory)) all.set(tool.name, tool);
       // Exact selection: scheduled helpers do not inherit the normal product tool additions.

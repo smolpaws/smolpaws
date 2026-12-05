@@ -1,0 +1,6 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
+# Commit .terraform.lock.hcl once `terraform init` has run against the registry.
