@@ -83,16 +83,20 @@ describe('mention router LIVE against the real provider APIs', { skip: !LIVE && 
       CLAUDE_MOUNT_REPOSITORY: 'false',
     };
     if (ANTHROPIC_KEY) {
-      let claude: Awaited<ReturnType<typeof createClaudeAgent>>;
+      let claude: Awaited<ReturnType<typeof createClaudeAgent>> | undefined;
       try {
         claude = await createClaudeAgent();
       } catch (error) {
+        // Recorded, and the other provider still runs; the test fails on it at the end.
         summary.setupError = `Claude agent/environment setup failed: ${error instanceof Error ? error.message : String(error)}`;
-        throw error;
       }
-      Object.assign(bindings, { CLAUDE_AGENT_ID: claude.agentId, CLAUDE_AGENT_VERSION: claude.version, CLAUDE_ENVIRONMENT_ID: claude.environmentId });
-      (summary.providers as Record<string, unknown>).claudeSetup = { agentId: claude.agentId, version: claude.version, environmentId: claude.environmentId };
-      providers.push('claude');
+      if (claude) {
+        Object.assign(bindings, { CLAUDE_AGENT_ID: claude.agentId, CLAUDE_AGENT_VERSION: claude.version, CLAUDE_ENVIRONMENT_ID: claude.environmentId });
+        (summary.providers as Record<string, unknown>).claudeSetup = { agentId: claude.agentId, version: claude.version, environmentId: claude.environmentId };
+        providers.push('claude');
+      } else {
+        bindings.ROUTER_CLAUDE_ENABLED = 'false';
+      }
     }
     if (OPENAI_KEY) providers.push('codex');
     summary.providersRun = providers;
@@ -162,6 +166,7 @@ describe('mention router LIVE against the real provider APIs', { skip: !LIVE && 
       const info = (summary.providers as Record<string, { runLog: { events: number } }>)[p];
       assert.ok(info.runLog.events >= 3, `${p}: run log captured (${info.runLog.events} events)`);
     }
+    assert.ok(!summary.setupError, String(summary.setupError));
   });
 });
 
@@ -169,6 +174,7 @@ function renderMarkdown(s: Record<string, unknown>): string {
   const lines = [`## Mention router live check \`${s.mark}\``, '', `Started ${s.startedAt}, finished ${s.finishedAt}, ${s.ticks ?? 0} cron ticks.`, ''];
   if (s.setupError) lines.push(`**Setup failed:** ${String(s.setupError)}`, '');
   for (const note of (s.providersNotRun as string[] | undefined) ?? []) lines.push(`- Not run: ${note}`);
+  if (s.setupError) lines.push('- Not run: claude (setup failed, above)');
   if (s.providersRun) lines.push(`- Providers run: ${(s.providersRun as string[]).join(', ') || 'none'}`);
   const providers = (s.providers ?? {}) as Record<string, Record<string, unknown>>;
   for (const p of ['claude', 'codex']) {
