@@ -83,7 +83,13 @@ describe('mention router LIVE against the real provider APIs', { skip: !LIVE && 
       CLAUDE_MOUNT_REPOSITORY: 'false',
     };
     if (ANTHROPIC_KEY) {
-      const claude = await createClaudeAgent();
+      let claude: Awaited<ReturnType<typeof createClaudeAgent>>;
+      try {
+        claude = await createClaudeAgent();
+      } catch (error) {
+        summary.setupError = `Claude agent/environment setup failed: ${error instanceof Error ? error.message : String(error)}`;
+        throw error;
+      }
       Object.assign(bindings, { CLAUDE_AGENT_ID: claude.agentId, CLAUDE_AGENT_VERSION: claude.version, CLAUDE_ENVIRONMENT_ID: claude.environmentId });
       (summary.providers as Record<string, unknown>).claudeSetup = { agentId: claude.agentId, version: claude.version, environmentId: claude.environmentId };
       providers.push('claude');
@@ -161,7 +167,9 @@ describe('mention router LIVE against the real provider APIs', { skip: !LIVE && 
 
 function renderMarkdown(s: Record<string, unknown>): string {
   const lines = [`## Mention router live check \`${s.mark}\``, '', `Started ${s.startedAt}, finished ${s.finishedAt}, ${s.ticks ?? 0} cron ticks.`, ''];
+  if (s.setupError) lines.push(`**Setup failed:** ${String(s.setupError)}`, '');
   for (const note of (s.providersNotRun as string[] | undefined) ?? []) lines.push(`- Not run: ${note}`);
+  if (s.providersRun) lines.push(`- Providers run: ${(s.providersRun as string[]).join(', ') || 'none'}`);
   const providers = (s.providers ?? {}) as Record<string, Record<string, unknown>>;
   for (const p of ['claude', 'codex']) {
     const info = providers[p];
