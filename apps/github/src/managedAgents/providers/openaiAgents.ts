@@ -11,7 +11,7 @@ import {
   type ProviderObservation,
   type ProviderSessionInput,
 } from "../types.js";
-import { asRecord, createHttpClient, decodeCursor, encodeCursor, textOf, type HttpClient } from "./http.js";
+import { asRecord, createHttpClient, decodeCursor, encodeCursor, FULL_HISTORY_MAX_PAGES, textOf, type HttpClient } from "./http.js";
 import { REQUEST_ID_METADATA_KEY } from "./claudeManaged.js";
 
 export const OPENAI_DEFAULT_BASE_URL = "https://api.openai.com";
@@ -285,7 +285,12 @@ export function createOpenAIAgentsAdapter(cfg: OpenAIAgentsConfig, fetcher: type
 
     async *fullHistory(sessionId) {
       let after: string | undefined;
+      let pages = 0;
       for (;;) {
+        // Bounded per invocation; past the cap the incremental log stands.
+        if (++pages > FULL_HISTORY_MAX_PAGES) {
+          throw new ProviderError(`full history exceeds ${FULL_HISTORY_MAX_PAGES} pages`, false, false);
+        }
         const params: Record<string, string> = { order: "asc", limit: String(pageSize) };
         if (after) params.after = after;
         const page = await listItems(sessionId, params);

@@ -137,9 +137,9 @@ test('maps router errors without leaking the token', async () => {
     [json(422, { error: 'rejected', reason: 'request_too_large' }), /rejected the request: request_too_large/],
     [json(429, { error: 'rejected', reason: 'daily_budget_exhausted' }), /daily_budget_exhausted/],
     [json(422, { error: 'invalid_request', field: 'thread_number', message: 'expected a positive integer' }), /invalid \(thread_number: expected a positive integer\)/],
-    [json(503, {}), /temporarily unavailable \(503\).*safe/],
+    [json(503, {}), /temporarily unavailable \(503\).*client_request_id.*"client_request_id":"smolpaws\./],
     [new Response('<html>oops</html>', { status: 502 }), /temporarily unavailable \(502\)/],
-    [new TypeError(`fetch failed for Bearer ${TOKEN}`), /could not be reached/],
+    [new TypeError(`fetch failed for Bearer ${TOKEN}`), /could not be reached.*"client_request_id":"smolpaws\./],
   ];
   for (const [response, pattern] of cases) {
     const { fetch } = fakeFetch(() => { if (response instanceof Error) throw response; return response; });

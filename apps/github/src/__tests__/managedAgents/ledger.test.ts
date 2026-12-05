@@ -323,16 +323,23 @@ describe('D1 ledger', () => {
     let next = await ledger.claimDue('B', T0 + 30, 60_000, 10, p);
     assert.deepEqual(next.map((c) => c.row.id), [a1]);
 
-    // dispatch_unknown also blocks the thread.
+    // dispatch_unknown waits for a human, but does not hold the thread: a2 proceeds.
     await ledger.advance(next[0].lease, { state: 'dispatch_unknown' }, T0 + 40);
     next = await ledger.claimDue('C', T0 + 50, 60_000, 10, p);
-    assert.equal(next.length, 0);
-
-    // Once a1 is terminal, a2 proceeds.
-    await setState(h, a1, 'failed');
-    next = await ledger.claimDue('D', T0 + 60, 60_000, 10, p);
     assert.deepEqual(next.map((c) => c.row.id), [a2]);
     assert.deepEqual((await ledger.listForThread(REPO, 9)).map((r) => r.id), [a1, a2, b1]);
+  });
+
+  test('result_ready and publishing rows do not use concurrency slots (shadow mode cannot starve dispatch)', async () => {
+    const p = policy({ maxConcurrent: 1 });
+    const r1 = await created(ledger, gh({ threadNumber: 500 }), p, T0);
+    await setState(h, r1, 'result_ready');
+    const r2 = await created(ledger, gh({ threadNumber: 501 }), p, T0 + 1);
+    await setState(h, r2, 'publishing');
+    const fresh = await created(ledger, gh({ threadNumber: 502 }), p, T0 + 2);
+    await h.db.prepare("UPDATE router_requests SET next_attempt_at = ? WHERE id IN (?, ?)").bind(T0 + 10_000_000, r1, r2).run();
+    const claims = await ledger.claimDue('S', T0 + 10, 60_000, 10, p);
+    assert.deepEqual(claims.map((c) => c.row.id), [fresh]);
   });
 
   test('a stale lease cannot overwrite newer progress', async () => {

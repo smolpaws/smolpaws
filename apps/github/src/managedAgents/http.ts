@@ -27,6 +27,11 @@ export interface RouterApiDeps {
   clock: Clock;
   /** principal -> lowercase sha256 hex of that principal's bearer token. */
   serviceTokens: Record<string, string>;
+  /**
+   * Resolves the repository name and thread kind from GitHub by repository id. The caller's
+   * name and kind are never trusted: everything downstream (sandbox mount, replies) uses these.
+   */
+  resolveTarget?: (repoId: number, threadNumber: number) => Promise<{ repoFullName: string; threadKind: ThreadKind } | null>;
 }
 
 const COLLECTION = "/router/requests";
@@ -119,6 +124,16 @@ async function createRequest(request: Request, principal: string, deps: RouterAp
   if ("error" in parsed) return json(422, parsed);
 
   const { input } = parsed;
+  if (deps.policy.allowedRepoIds.includes(input.repoId)) {
+    if (!deps.resolveTarget) return json(503, { error: "unavailable", reason: "repository resolution is not configured" });
+    const target = await deps.resolveTarget(input.repoId, input.threadNumber);
+    if (!target) return json(422, invalid("thread_number", "no such issue or pull request in that repository"));
+    if (target.repoFullName.toLowerCase() !== input.repoFullName.toLowerCase()) {
+      return json(422, invalid("repository", "does not match repository_id"));
+    }
+    input.repoFullName = target.repoFullName;
+    input.threadKind = target.threadKind;
+  }
   // Policy (principal allowlist, repo, provider switches, size, budget) is the
   // ledger's single decision; its reject reason is surfaced as-is.
   const accept: AcceptInput = {

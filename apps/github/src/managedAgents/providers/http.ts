@@ -5,6 +5,9 @@
 import { ProviderError, type Provider } from "../types.js";
 
 /** Kind of call, which decides how failures are classified. */
+/** Page cap for a terminal full-history read in one Worker invocation. */
+export const FULL_HISTORY_MAX_PAGES = 40;
+
 export type CallKind =
   /** A remote mutation that starts paid work (session create). */
   | "create"

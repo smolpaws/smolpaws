@@ -62,6 +62,15 @@ export function createFakeGithub(opts: { agentLogin?: string; agentId?: number; 
     notify(repo, thread, body, null, user);
     return r;
   }
+  /** Someone (anyone with write access) edits a comment; GitHub notifies new mentions. */
+  function editComment(fullName: string, number: number, id: number, body: string, editor: User) {
+    const repo = repos.get(fullName.toLowerCase())!;
+    const thread = repo.threads.get(number)!;
+    const c = thread.comments.find((x) => x.id === id)!;
+    c.body = body;
+    c.updated_at = new Date(Math.max(now(), Date.parse(c.created_at) + 60_000)).toISOString();
+    notify(repo, thread, body, id, editor);
+  }
   function deleteComment(fullName: string, number: number, id: number) {
     const thread = repos.get(fullName.toLowerCase())!.threads.get(number)!;
     thread.comments = thread.comments.filter((c) => c.id !== id);
@@ -101,6 +110,10 @@ export function createFakeGithub(opts: { agentLogin?: string; agentId?: number; 
       if (n) { n.unread = false; n.last_read_at = iso(); }
       return new Response(null, { status: 205 });
     }
+    if (request.method === 'GET' && (m = path.match(/^\/repositories\/(\d+)$/))) {
+      const r = [...repos.values()].find((x) => x.id === Number(m![1]));
+      return r ? json(200, { id: r.id, full_name: r.full_name }) : json(404, { message: 'Not Found' });
+    }
     if (!(m = path.match(/^\/repos\/([^/]+\/[^/]+)(\/.*)?$/))) return json(404, { message: 'Not Found' });
     const repo = repos.get(m[1].toLowerCase());
     if (!repo) return json(404, { message: 'Not Found' });
@@ -135,7 +148,7 @@ export function createFakeGithub(opts: { agentLogin?: string; agentId?: number; 
 
   return {
     token, agentLogin, agentId, repos, notifications, requests,
-    addRepo, addThread, comment, review, deleteComment,
+    addRepo, addThread, comment, review, deleteComment, editComment,
     fetch: ((input: RequestInfo | URL, init?: RequestInit) => handle(input instanceof Request && !init ? input : new Request(input as RequestInfo, init))) as typeof fetch,
     authoredComments: (fullName: string, number: number) => repos.get(fullName.toLowerCase())!.threads.get(number)!.comments.filter((c) => c.user.id === agentId),
   };

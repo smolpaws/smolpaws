@@ -95,6 +95,7 @@ function setup(opts: {
     async listNotifications() { return opts.notifications; },
     async markThreadRead(id) { events.push(`read:${id}`); },
     async getRepository() { return null; },
+    async getRepositoryById() { return null; },
     async getThread() { return null; },
     async listThreadItems(_repo, _n, since) {
       sinceSeen.push(since);
@@ -312,6 +313,7 @@ function githubWithItem(body: string | null): GithubClient & { calls: Array<[str
     async listNotifications() { return []; },
     async markThreadRead() {},
     async getRepository() { return null; },
+    async getRepositoryById() { return null; },
     async getThread() { return null; },
     async listThreadItems() { return []; },
     async getItem(repo, n, surface, id) { calls.push([repo, n, surface, id]); return body === null ? null : item(body, { id }); },
@@ -424,4 +426,32 @@ test("prompt: falls back to thread head SHA and issue URL", () => {
   const prompt = assemblePrompt(row({ targetSha: null, threadKind: "issue" }), null, { headSha: "head1" });
   assert.match(prompt, /Target commit: head1/);
   assert.match(prompt, new RegExp(`https://github.com/${REPO}/issues/5`));
+});
+
+test("an edited enyst comment cannot carry a request (REST cannot say who edited it)", async () => {
+  const { deps, accepted } = setup({
+    notifications: [notification("1")],
+    items: [
+      item("@smolpaws codex added later by someone with write access", { id: 1, updatedAt: NOW - 1_000 }),
+      item("@smolpaws claude fresh", { id: 2, updatedAt: NOW - 60_000 + 1_500 }), // within tolerance
+      item("@smolpaws codex review summary", { id: 3, surface: "review", updatedAt: NOW }), // no edit time exposed
+    ],
+  });
+  const summary = await scanNotifications(deps);
+  assert.deepEqual(accepted.map((a) => a.sourceId).sort(), [2, 3]);
+  assert.deepEqual(summary.rejected.map((r) => [r.itemId, r.reason]), [[1, "edited_unverifiable"]]);
+});
+
+test("an authorized request the ledger rejects is surfaced through onRejected; unauthorized ones are not", async () => {
+  const surfaced: Array<[number | undefined, string]> = [];
+  const { deps } = setup({
+    notifications: [notification("1")],
+    items: [
+      item("@smolpaws codex over budget", { id: 1 }),
+      item("@smolpaws claude impostor", { id: 2, authorId: "123" }),
+    ],
+    accept: async () => ({ status: "rejected", reason: "daily_budget_exhausted" }),
+  });
+  await scanNotifications({ ...deps, onRejected: async (input, reason) => { surfaced.push([input.sourceId, reason]); } });
+  assert.deepEqual(surfaced, [[1, "daily_budget_exhausted"]]);
 });

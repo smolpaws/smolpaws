@@ -20,7 +20,8 @@ export function threadUrl(row: Pick<RouterRequest, "repoFullName" | "threadKind"
 }
 
 export function runViewerUrl(policy: Pick<RouterPolicy, "runViewerBaseUrl">, requestId: string): string {
-  return `${policy.runViewerBaseUrl}${requestId}`;
+  const base = policy.runViewerBaseUrl.endsWith("/") ? policy.runViewerBaseUrl : `${policy.runViewerBaseUrl}/`;
+  return `${base}${requestId}`;
 }
 
 const STATE_LABEL: Partial<Record<RequestState, string>> = {

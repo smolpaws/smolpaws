@@ -227,6 +227,9 @@ class FakeGithub implements GithubClient {
     return [];
   }
   async markThreadRead(): Promise<void> {}
+  async getRepositoryById(): Promise<{ id: number; fullName: string } | null> {
+    return null;
+  }
   async getRepository(): Promise<{ id: number; fullName: string } | null> {
     return { id: REPO, fullName: REPO_NAME };
   }
@@ -300,6 +303,8 @@ interface Env {
 let sourceSeq = 9000;
 let tickSeq = 0;
 
+let noticeFailures = 0;
+
 async function withEnv(policyOverrides: Partial<RouterPolicy>, fn: (env: Env) => Promise<void>): Promise<void> {
   const h = await createWorkerdHarness();
   try {
@@ -320,6 +325,7 @@ async function withEnv(policyOverrides: Partial<RouterPolicy>, fn: (env: Env) =>
       logs,
       operator: {
         async notify(request, state, body) {
+          if (noticeFailures > 0) { noticeFailures--; throw new Error('operator channel down'); }
           notices.push({ requestId: request.id, state, body });
         },
       },
@@ -905,5 +911,31 @@ test('a stale lease cannot overwrite newer progress', async () => {
     const res = await env.ledger.advance(claimed.lease, { state: 'failed' }, env.clock.now());
     assert.equal(res.ok, false);
     assert.equal((await env.row(id)).state, 'running');
+  });
+});
+
+test('a failing operator channel never holds the row: final state now, notice delivered later, once', async () => {
+  await withEnv({ maxConcurrent: 1 }, async (env) => {
+    const id = await env.accept('codex', 26);
+    await env.runTick();
+    noticeFailures = 3;
+    for (let i = 0; i < 21; i++) {
+      env.clock.advance(MINUTE);
+      await env.runTick();
+    }
+    let r = await env.row(id);
+    assert.equal(r.state, 'failed', 'reaches its final state although the notice failed');
+    assert.equal(env.notices.length, 0);
+    // The slot is free: a new request on another thread dispatches.
+    const next = await env.accept('codex', 27);
+    for (let i = 0; i < 4; i++) {
+      env.clock.advance(MINUTE);
+      await env.runTick();
+    }
+    assert.notEqual((await env.row(next)).state, 'accepted');
+    r = await env.row(id);
+    assert.equal(env.notices.filter((n) => n.requestId === id).length, 1, 'notice sent once the channel recovers');
+    assert.equal(r.operatorNotified, 'failed');
+    noticeFailures = 0;
   });
 });

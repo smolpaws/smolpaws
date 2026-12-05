@@ -193,14 +193,17 @@ export interface Ledger {
   advance(lease: Lease, patch: RequestPatch, now: number): Promise<{ ok: boolean; lease: Lease }>;
   /** Clears lease owner/expiry (keeps version) so the next tick can claim. */
   release(lease: Lease): Promise<boolean>;
-  /** Operator-facing: rows in OPERATOR_STATES whose operator_notified != state. */
+  /**
+   * Operator-facing: rows in OPERATOR_STATES whose operator_notified != state, plus rows
+   * whose operator_notified is `pending:<state>` (terminal states queued by the lifecycle).
+   */
   pendingOperatorNotices(limit: number): Promise<RouterRequest[]>;
   /**
    * Compare-and-set on operator_notified: sets it to `state` only if it still equals
    * `expected`. Returns true if this caller won. Claim before sending, revert on failure,
    * so concurrent ticks never send the same notice twice.
    */
-  markOperatorNotified(requestId: string, state: RequestState | null, expected: string | null): Promise<boolean>;
+  markOperatorNotified(requestId: string, state: string | null, expected: string | null): Promise<boolean>;
   /** Active rows for the same thread+provider (serialization check / status). */
   listForThread(repoId: number, threadNumber: number): Promise<RouterRequest[]>;
   /** Direct-intake status lookup. */
@@ -325,6 +328,8 @@ export interface GithubClient {
   listNotifications(sinceIso: string): Promise<unknown[]>;
   markThreadRead(threadId: string): Promise<void>;
   getRepository(fullName: string): Promise<{ id: number; fullName: string } | null>;
+  /** GET /repositories/{id}; null if not found. */
+  getRepositoryById(id: number): Promise<{ id: number; fullName: string } | null>;
   /** Thread kind and, for PRs, current head SHA. */
   getThread(repoFullName: string, number: number): Promise<{ kind: ThreadKind; headSha: string | null; body: GithubThreadItem; title: string } | null>;
   /** All comment-like items in a thread (issue comments, review comments, review summaries, body), fully paginated. */

@@ -39,6 +39,8 @@ export interface GithubClientOptions {
   notificationsPerPage?: number;
   /** Safety cap; exceeding it throws instead of silently truncating. */
   maxPages?: number;
+  /** Per-request timeout (default 15 s). */
+  requestTimeoutMs?: number;
   now?: () => number;
 }
 
@@ -153,6 +155,7 @@ export function createGithubClient(
   const perPage = opts.perPage ?? 100;
   const notificationsPerPage = opts.notificationsPerPage ?? 50;
   const maxPages = opts.maxPages ?? 30;
+  const requestTimeoutMs = opts.requestTimeoutMs ?? 15_000;
   const now = opts.now ?? (() => Date.now());
 
   async function request(
@@ -174,7 +177,8 @@ export function createGithubClient(
       headers.set("Content-Type", "application/json");
       body = JSON.stringify(init.body);
     }
-    const response = await fetcher(url, { method: init.method ?? "GET", headers, body });
+    // Bounded: a hung GitHub call must not hold the cron invocation (and ordinary mentions).
+    const response = await fetcher(url, { method: init.method ?? "GET", headers, body, signal: AbortSignal.timeout(requestTimeoutMs) });
     if (response.ok) return response;
 
     if (allowNotFound && (response.status === 404 || response.status === 410)) {
@@ -184,7 +188,9 @@ export function createGithubClient(
     if (response.status === 403 || response.status === 429) {
       const remaining = response.headers.get("x-ratelimit-remaining");
       const retryAfter = response.headers.get("retry-after");
-      if (remaining === "0" || retryAfter !== null) {
+      // Secondary limits sometimes come with neither header; GitHub says so in the body.
+      const secondary = /secondary rate limit|abuse detection/i.test(text);
+      if (remaining === "0" || retryAfter !== null || secondary) {
         let resetAt = now() + 60_000;
         const retrySeconds = retryAfter !== null ? Number(retryAfter) : NaN;
         const resetEpoch = Number(response.headers.get("x-ratelimit-reset"));
@@ -260,6 +266,12 @@ export function createGithubClient(
 
     async getRepository(fullName: string) {
       const repo = await getJson<{ id: number; full_name: string }>(repoPath(fullName), true);
+      return repo ? { id: repo.id, fullName: repo.full_name } : null;
+    },
+
+    async getRepositoryById(id: number) {
+      positiveInt(id, "repository id");
+      const repo = await getJson<{ id: number; full_name: string }>(`/repositories/${id}`, true);
       return repo ? { id: repo.id, fullName: repo.full_name } : null;
     },
 

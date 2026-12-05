@@ -12,7 +12,7 @@ import {
   type ProviderSessionHandle,
   type ProviderSessionInput,
 } from "../types.js";
-import { asRecord, createHttpClient, decodeCursor, encodeCursor, textOf, type HttpClient } from "./http.js";
+import { asRecord, createHttpClient, decodeCursor, encodeCursor, FULL_HISTORY_MAX_PAGES, textOf, type HttpClient } from "./http.js";
 
 export const CLAUDE_DEFAULT_BASE_URL = "https://api.anthropic.com";
 export const CLAUDE_BETA = "managed-agents-2026-04-01";
@@ -367,7 +367,13 @@ export function createClaudeManagedAdapter(cfg: ClaudeManagedConfig, fetcher: ty
 
     async *fullHistory(sessionId) {
       let page: string | undefined;
+      let pages = 0;
       do {
+        // Bounded per invocation (Workers subrequest limits). Past the cap the caller keeps
+        // the incremental log it already captured page by page.
+        if (++pages > FULL_HISTORY_MAX_PAGES) {
+          throw new ProviderError(`full history exceeds ${FULL_HISTORY_MAX_PAGES} pages`, false, false);
+        }
         const params: Record<string, string> = { order: "asc", limit: String(pageSize) };
         if (page) params.page = page;
         const res = await listEvents(sessionId, params);

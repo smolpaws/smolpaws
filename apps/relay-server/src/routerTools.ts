@@ -88,7 +88,7 @@ export function routerTools(conversationId: string, options: RouterToolOptions =
       });
     } catch {
       // Do not echo the underlying error: it may carry request details.
-      throw new RouterToolError('The mention router could not be reached. Retrying the same tool call is safe; it reuses the request id.');
+      throw new RouterToolError('The mention router could not be reached; the request may or may not have been accepted.');
     }
     let json: Record<string, unknown> = {};
     try { json = await response.json() as Record<string, unknown>; } catch { /* non-JSON error page */ }
@@ -143,9 +143,18 @@ export function routerTools(conversationId: string, options: RouterToolOptions =
         }
         return failure(status, json, clientRequestId);
       } catch (error) {
-        return { text: error instanceof RouterToolError ? error.message : 'The mention router request failed unexpectedly.', is_error: true };
+        const message = error instanceof RouterToolError ? error.message : 'The mention router request failed unexpectedly.';
+        // Always hand back the idempotency key: a fresh tool call gets a fresh action id,
+        // so only an explicit client_request_id makes a retry land on the same request.
+        return { text: JSON.stringify({ error: message, client_request_id: clientRequestIdFor(action, context),
+          retry: 'To retry without starting a second run, call again with client_request_id set to the value in this result.' }), is_error: true };
       }
     };
+  }
+
+  function clientRequestIdFor(action: z.infer<typeof askSchema>, context?: unknown): string | undefined {
+    const actionId = (context as { actionEventId?: string } | undefined)?.actionEventId;
+    return action.client_request_id ?? (actionId ? deriveClientRequestId(conversationId, actionId) : undefined);
   }
 
   const askDescription = (who: string, backend: string) =>
@@ -198,10 +207,11 @@ function failure(status: number, json: Record<string, unknown>, clientRequestId?
     case status === 422 || status === 400:
       message = `The router refused the request as invalid${str(json.field) ? ` (${str(json.field)}: ${str(json.message) ?? 'invalid'})` : ''}.`; break;
     case status >= 500:
-      message = `The mention router is temporarily unavailable (${status}). Retrying the same tool call is safe; it reuses the request id.`; break;
+      message = `The mention router is temporarily unavailable (${status}). To retry without starting a second run, call again with client_request_id set to the value in this result.`; break;
     default:
       message = `The mention router returned an unexpected status ${status}.`;
   }
   return { text: JSON.stringify({ error: message, http_status: status, ...(str(json.reason) ? { reason: str(json.reason) } : {}),
-    ...(str(json.request_id) ? { request_id: str(json.request_id) } : {}) }), is_error: true };
+    ...(str(json.request_id) ? { request_id: str(json.request_id) } : {}),
+    ...(clientRequestId ? { client_request_id: clientRequestId } : {}) }), is_error: true };
 }

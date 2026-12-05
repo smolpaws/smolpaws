@@ -21,10 +21,17 @@ import type {
 } from './types.js';
 import { ACTIVE_STATES, OPERATOR_STATES } from './types.js';
 
-/** States that count against maxConcurrent (a dispatched / in-flight job). */
-const IN_FLIGHT_STATES: readonly RequestState[] = ['dispatching', 'running', 'result_ready', 'publishing'];
-/** States that block a newer accepted row on the same thread+provider. */
-const THREAD_BLOCKING_STATES: readonly RequestState[] = [...IN_FLIGHT_STATES, 'dispatch_unknown'];
+/**
+ * States that count against maxConcurrent: a provider session is (or may be about to be)
+ * doing paid work. result_ready/publishing hold no session work, so a slow or switched-off
+ * publisher (shadow mode) cannot starve dispatch.
+ */
+const IN_FLIGHT_STATES: readonly RequestState[] = ['dispatching', 'running'];
+/**
+ * States that block a newer accepted row on the same thread+provider, so answers land in
+ * order. dispatch_unknown does not block: it waits for a human, and the thread must not.
+ */
+const THREAD_BLOCKING_STATES: readonly RequestState[] = ['dispatching', 'running', 'result_ready', 'publishing'];
 
 const sqlList = (values: readonly string[]): string => values.map((v) => `'${v}'`).join(', ');
 const ACTIVE_SQL = sqlList(ACTIVE_STATES);
@@ -336,8 +343,8 @@ export function createD1Ledger(db: D1Database): Ledger {
     const res = await db
       .prepare(
         `SELECT * FROM router_requests
-         WHERE state IN (${OPERATOR_SQL})
-           AND (operator_notified IS NULL OR operator_notified <> state)
+         WHERE (state IN (${OPERATOR_SQL}) AND (operator_notified IS NULL OR operator_notified <> state))
+            OR operator_notified = 'pending:' || state
          ORDER BY updated_at ASC, id ASC
          LIMIT ?`,
       )
@@ -348,7 +355,7 @@ export function createD1Ledger(db: D1Database): Ledger {
 
   async function markOperatorNotified(
     requestId: string,
-    state: RequestState | null,
+    state: string | null,
     expected: string | null,
   ): Promise<boolean> {
     const res = await db

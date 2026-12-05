@@ -60,7 +60,8 @@ export function policyFromEnv(env: RouterEnv): RouterPolicy {
     servicePrincipals: Object.keys(serviceTokens),
     // No activation time means intake stays off: nothing old can ever run.
     activationTime: Number.isFinite(activation) ? activation : Number.MAX_SAFE_INTEGER,
-    intakeEnabled: flag(env.ROUTER_INTAKE_ENABLED) && Number.isFinite(activation),
+    // Intake also needs somewhere to send operator notices, or unknown states would go unseen.
+    intakeEnabled: flag(env.ROUTER_INTAKE_ENABLED) && Number.isFinite(activation) && Boolean(parseIssueTarget(env.ROUTER_OPERATOR_ISSUE)),
     publishEnabled: flag(env.ROUTER_PUBLISH_ENABLED),
     providerEnabled: { claude: flag(env.ROUTER_CLAUDE_ENABLED), codex: flag(env.ROUTER_CODEX_ENABLED) },
     maxConcurrent: num(env.ROUTER_MAX_CONCURRENT, 2),
@@ -97,6 +98,13 @@ function parseIssueTarget(raw: string | undefined): { repoFullName: string; issu
   const m = raw?.match(/^([\w.-]+\/[\w.-]+)#(\d+)$/);
   return m ? { repoFullName: m[1], issueNumber: Number(m[2]) } : null;
 }
+
+const REJECTION_TEXT: Record<string, string> = {
+  daily_budget_exhausted: "today's request budget is used up; ask again tomorrow (UTC)",
+  request_too_large: "the request is over 16 KiB; please shorten it and ask again in a new comment",
+  request_empty: "the request has no text after the provider name",
+  provider_disabled: "that provider is switched off right now",
+};
 
 export interface Router {
   policy: RouterPolicy;
@@ -169,11 +177,31 @@ export function createRouter(
     accept,
     async intake() {
       if (!env.GITHUB_USER_TOKEN || !policy.intakeEnabled) return null;
-      return scanNotifications({ github, scans: deps.scans, policy, clock, log: deps.log, accept });
+      return scanNotifications({
+        github, scans: deps.scans, policy, clock, log: deps.log, accept,
+        async onRejected(input, reason) {
+          // Claim first (D1 receipt) so rescans of the thread never post twice.
+          const key = `rejected:${input.repoId}:${input.surface}:${input.sourceId}:${input.provider}`;
+          if (!(await deps.receipts.record(key, "mention", clock.now()))) return;
+          const body = [
+            `<!-- smolpaws-router:rejected=${key} -->`,
+            `🐾 I did not start ${input.provider === "claude" ? "Claude" : "Codex"} for [this request](${input.sourceUrl ?? ""}): ${REJECTION_TEXT[reason] ?? reason}.`,
+          ].join("\n");
+          await github.postIssueComment(input.repoFullName, input.threadNumber, body);
+        },
+      });
     },
     tick: () => tick({ ...deps, tickId: crypto.randomUUID() }, hooks),
     async fetch(request) {
-      const api = await handleRouterApi(request, { ledger, policy, clock, serviceTokens });
+      const api = await handleRouterApi(request, {
+        ledger, policy, clock, serviceTokens,
+        async resolveTarget(repoId, threadNumber) {
+          const repo = await github.getRepositoryById(repoId);
+          if (!repo) return null;
+          const thread = await github.getThread(repo.fullName, threadNumber);
+          return thread ? { repoFullName: repo.fullName, threadKind: thread.kind } : null;
+        },
+      });
       if (api) return api;
       return handleRunsRoute(request, {
         ledger,

@@ -757,32 +757,20 @@ async function lookupMarker(ctx: TickContext, w: RowWork, plan: PublishPlan, why
   return false;
 }
 
-/** Operator notice (if the plan needs one), then the final state. */
+/**
+ * The final state, with the operator notice (if the plan needs one) queued as
+ * `pending:<state>`. The notice goes out through sendOperatorNotices, so a failing
+ * notice channel never holds a row (or a concurrency slot) in `publishing`.
+ */
 async function finalize(ctx: TickContext, w: RowWork, plan: PublishPlan, res: { id: number; url: string } | null): Promise<boolean> {
-  const { deps } = ctx;
   const posted: RequestPatch = res ? { replyCommentId: res.id, replyUrl: res.url } : {};
-  if (plan.notify && w.row.operatorNotified !== plan.final) {
-    const finalRow: RouterRequest = { ...w.row, ...posted, state: plan.final, stateReason: plan.reason };
-    try {
-      await deps.operator.notify(finalRow, plan.final, buildOperatorNoticeBody(finalRow, plan.final, deps.policy));
-      ctx.summary.operatorNotices++;
-    } catch (e) {
-      ctx.log("router.operator_notify_failed", { requestId: w.row.id, message: errMessage(e) });
-      await w.advance({
-        state: "publishing",
-        ...posted,
-        stateReason: encodePlan({ ...plan, commentDone: true }),
-        nextAttemptAt: ctx.now() + ctx.interval,
-      });
-      return false;
-    }
-  }
+  const queueNotice = plan.notify && w.row.operatorNotified !== plan.final;
   await w.advance({
     state: plan.final,
     stateReason: plan.reason,
     ...posted,
     completedAt: w.row.completedAt ?? ctx.now(),
-    operatorNotified: plan.notify ? plan.final : undefined,
+    operatorNotified: queueNotice ? `pending:${plan.final}` : undefined,
     nextAttemptAt: ctx.now(),
   });
   return false;
@@ -808,7 +796,7 @@ async function sendOperatorNotices(ctx: TickContext): Promise<void> {
       ctx.summary.operatorNotices++;
     } catch (e) {
       ctx.log("router.operator_notify_failed", { requestId: row.id, message: errMessage(e) });
-      await deps.ledger.markOperatorNotified(row.id, row.operatorNotified as RequestState | null, row.state).catch(() => {});
+      await deps.ledger.markOperatorNotified(row.id, row.operatorNotified, row.state).catch(() => {});
     }
   }
 }

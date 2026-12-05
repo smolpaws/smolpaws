@@ -61,8 +61,30 @@ export interface IntakeSummary {
 
 export type IntakeDeps = Pick<RouterDeps, "github" | "scans" | "policy" | "clock" | "log"> & {
   accept: (input: AcceptInput) => Promise<AcceptResult>;
+  /**
+   * Called once per authorized request that accept() rejected (budget, size, provider off…),
+   * so the requester gets a visible status instead of silence. Must be idempotent itself.
+   */
+  onRejected?: (input: AcceptInput, reason: string) => Promise<void>;
   lookbackMs?: number;
 };
+
+/** Rejections the (authorized) requester should hear about on the thread. */
+const SURFACED_REJECTIONS = new Set(["daily_budget_exhausted", "request_too_large", "request_empty", "provider_disabled"]);
+
+/** Edit tolerance: GitHub sets updated_at a moment after created_at on some writes. */
+const EDIT_TOLERANCE_MS = 2_000;
+
+/**
+ * True if the item may have been edited after creation. Comments and review comments carry
+ * their own updated_at. Issue/PR bodies only expose the thread's updated_at, which also moves
+ * on unrelated activity, so a body counts as unedited only while the thread itself is untouched.
+ * Review summaries expose no edit time and are accepted.
+ */
+export function isEditedItem(item: GithubThreadItem): boolean {
+  if (item.surface === "review") return false;
+  return item.updatedAt - item.createdAt > EDIT_TOLERANCE_MS;
+}
 
 /** Stable identity of a GitHub request, mirroring the ledger key (repo + surface + item + provider). */
 export function githubIntakeKey(repoId: number, surface: Surface, sourceId: number, provider: Provider): string {
@@ -160,7 +182,16 @@ export async function scanNotifications(deps: IntakeDeps): Promise<IntakeSummary
             ? "pull"
             : thread.kind;
 
+        // Authorization is by author id, but anyone with write access can edit a comment or
+        // description. REST does not say who edited, so only never-edited items count.
+        const edited = isEditedItem(item);
+
         for (const command of commands) {
+          if (edited && item.authorId && policy.requesterGithubIds.includes(item.authorId)) {
+            summary.rejected.push({ itemId: item.id, surface: item.surface, provider: command.provider, reason: "edited_unverifiable" });
+            log("router.intake.rejected_edited", { repoId, thread: thread.number, itemId: item.id, surface: item.surface, provider: command.provider });
+            continue;
+          }
           if (!item.authorId || !policy.requesterGithubIds.includes(item.authorId)) {
             summary.rejected.push({
               itemId: item.id,
@@ -195,6 +226,9 @@ export async function scanNotifications(deps: IntakeDeps): Promise<IntakeSummary
           };
           try {
             const result = await deps.accept(input);
+            if (result.status === "rejected" && SURFACED_REJECTIONS.has(result.reason) && deps.onRejected) {
+              await deps.onRejected(input, result.reason);
+            }
             summary.accepted.push({
               itemId: item.id,
               surface: item.surface,

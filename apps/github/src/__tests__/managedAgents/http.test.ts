@@ -83,6 +83,9 @@ describe('router HTTP API (real D1 ledger)', () => {
         'smolpaws-agent': await sha256Hex(AGENT_TOKEN),
         'other-agent': await sha256Hex(OTHER_TOKEN),
       },
+      // GitHub's answer for the allowlisted repository id (a PR thread).
+      resolveTarget: async (repoId, threadNumber) =>
+        repoId === 1043426082 && threadNumber < 10_000 ? { repoFullName: 'OpenHands/software-agent-sdk', threadKind: 'pull' } : null,
     };
   });
 
@@ -246,6 +249,19 @@ describe('router HTTP API (real D1 ledger)', () => {
     }, deps.policy, now);
     assert.equal(result.status, 'created');
     assert.equal((await call(get(`/router/requests/${result.status === 'created' ? result.requestId : ''}`))).status, 404);
+  });
+
+  test('the repository name and thread kind come from GitHub, not the caller', async () => {
+    const spoofed = await call(post(body({ repository: "attacker/elsewhere" })));
+    assert.equal(spoofed.status, 422);
+    assert.match(JSON.stringify(spoofed.json), /repository/);
+    assert.equal((await harness.db.prepare('SELECT count(*) AS n FROM router_requests').first<{ n: number }>())!.n, 0);
+    const missing = await call(post(body({ thread_number: 99_999 })));
+    assert.equal(missing.status, 422);
+    const kind = await call(post(body({ thread_kind: 'issue', client_request_id: 'kind-1' })));
+    assert.equal(kind.status, 201);
+    const row = await harness.db.prepare('SELECT repo_full_name, thread_kind FROM router_requests WHERE id = ?').bind(kind.json.request_id).first<{ repo_full_name: string; thread_kind: string }>();
+    assert.deepEqual(row, { repo_full_name: 'OpenHands/software-agent-sdk', thread_kind: 'pull' });
   });
 
   test('wrong methods are 405', async () => {

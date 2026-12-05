@@ -398,6 +398,8 @@ type NotificationMention = {
   pullRequestNumber?: number;
   repoFullName: string;
   ownerLogin: string;
+  /** When the mentioning item was created (or last updated); used for the D1 switch-over baseline. */
+  createdAt?: string;
 };
 
 type NotificationMentionCandidate = NotificationMention & {
@@ -543,8 +545,8 @@ function chooseBestNotificationMention(
     return null;
   }
 
-  const { timestamp: _timestamp, source: _source, ...mention } = best;
-  return mention;
+  const { timestamp, source: _source, ...mention } = best;
+  return { ...mention, ...(timestamp ? { createdAt: timestamp } : {}) };
 }
 
 async function fetchGithubApiJsonOrNull<T>(options: {
@@ -784,6 +786,7 @@ async function fetchNotificationMention(
         event === "pull_request_review_comment" ? issueNumber : undefined,
       repoFullName,
       ownerLogin,
+      createdAt: comment.created_at,
     };
   }
 
@@ -832,8 +835,10 @@ async function getGithubMentionDedupeCache(): Promise<Cache> {
   return caches.open(GITHUB_MENTION_DEDUPE_CACHE);
 }
 
-async function wasGithubMentionEnqueued(env: Env, identity: string): Promise<boolean> {
-  if (env.DB) return d1ReceiptSeen(env.DB, `mention:${identity}`, null);
+async function wasGithubMentionEnqueued(env: Env, identity: string, mentionTime?: string): Promise<boolean> {
+  // A mention written before the switch to D1, on a thread the old path already marked
+  // read, was handled by the Cache API path. Unread threads were never handled.
+  if (env.DB) return d1ReceiptSeen(env.DB, `mention:${identity}`, mentionTime ?? null);
   const cache = await getGithubMentionDedupeCache();
   const cached = await cache.match(githubMentionDedupeKey(identity));
   return Boolean(cached);
@@ -1047,7 +1052,7 @@ async function handleNotification(
   }
 
   const mentionIdentity = githubMentionIdentity(payload, mention.event);
-  if (mentionIdentity && await wasGithubMentionEnqueued(env, mentionIdentity)) {
+  if (mentionIdentity && await wasGithubMentionEnqueued(env, mentionIdentity, notification.unread === false ? mention.createdAt : undefined)) {
     logNotificationDecision("read.duplicate_mention_identity", {
       ...buildNotificationLogContext(notification),
       dedupe_identity: dedupeIdentity,

@@ -237,3 +237,10 @@ test("pagination cap throws instead of truncating", async () => {
     /Pagination limit/,
   );
 });
+
+test("a 403 secondary rate limit without headers is still a rate limit, not a permanent failure", async () => {
+  const { createGithubClient, GithubRateLimitError } = await import("../../managedAgents/githubClient.js");
+  const fetcher = (async () => new Response(JSON.stringify({ message: "You have exceeded a secondary rate limit. Please wait a few minutes." }), { status: 403 })) as typeof fetch;
+  const client = createGithubClient("ghu_x", fetcher, { now: () => 1_000 });
+  await assert.rejects(client.postIssueComment("OpenHands/software-agent-sdk", 5, "hi"), (e: unknown) => e instanceof GithubRateLimitError && e.resetAt === 61_000);
+});
