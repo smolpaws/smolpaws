@@ -20,3 +20,17 @@ crons = ["* * * * *"]
 
 [vars]
 ALLOWED_ACTORS = "amanape,neubig,enyst,mamoodi,malhotra5,rbren,xingyaoww"
+
+# Mention router (@smolpaws codex|claude). The ledger and run logs.
+# Create once with `wrangler d1 create smolpaws-router` and `wrangler r2 bucket create smolpaws-run-logs`,
+# put the real database_id here, then `wrangler d1 migrations apply smolpaws-router --remote`.
+# Everything stays off until ROUTER_ACTIVATION_TIME and the ROUTER_*_ENABLED switches are set.
+[[d1_databases]]
+binding = "DB"
+database_name = "smolpaws-router"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "RUN_LOGS"
+bucket_name = "smolpaws-run-logs"

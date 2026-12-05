@@ -4,8 +4,9 @@ import type {
   SmolpawsQueueMessage,
 } from "../../../src/shared/github.js";
 import { dispatchToAgentServer } from "./agentServerClient.js";
+import { createRouter, parseRouterCommands, routerConfigured, type RouterEnv } from "./managedAgents/index.js";
 
-interface Env {
+interface Env extends RouterEnv {
   // GitHub App (webhook-installed repos)
   GITHUB_WEBHOOK_SECRET: string;
 
@@ -14,6 +15,9 @@ interface Env {
 
   ALLOWED_ACTORS?: string;
   ALLOWED_OWNERS?: string;
+  // Mention router (D1 ledger + R2 run logs). Unbound = router off, Cache API dedupe kept.
+  DB?: D1Database;
+  RUN_LOGS?: R2Bucket;
   ALLOWED_REPOS?: string;
   SMOLPAWS_QUEUE: Queue<SmolpawsQueueMessage>;
 
@@ -75,6 +79,11 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       return new Response("ok", { status: 200 });
+    }
+
+    if (routerConfigured(env)) {
+      const routed = await createRouter(env).fetch(request);
+      if (routed) return routed;
     }
 
     if (request.method !== "POST" || url.pathname !== "/webhooks/github") {
@@ -143,8 +152,14 @@ export default {
       return new Response("Missing repository context", { status: 400 });
     }
 
+    // A router command (@smolpaws codex|claude) never reaches the local runner;
+    // notification intake owns it.
+    if (parseRouterCommands(commentBody).length > 0) {
+      return new Response("Ignored router command", { status: 200 });
+    }
+
     const mentionIdentity = githubMentionIdentity(payload, event);
-    if (mentionIdentity && await wasGithubMentionEnqueued(mentionIdentity)) {
+    if (mentionIdentity && await wasGithubMentionEnqueued(env, mentionIdentity)) {
       return new Response("Ignored duplicate", { status: 200 });
     }
 
@@ -157,7 +172,7 @@ export default {
 
     await env.SMOLPAWS_QUEUE.send(queueMessage);
     if (mentionIdentity) {
-      await markGithubMentionEnqueued(mentionIdentity);
+      await markGithubMentionEnqueued(env, mentionIdentity);
     }
 
     return new Response("Queued", { status: 202 });
@@ -168,7 +183,7 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
-    ctx.waitUntil(pollGithubNotifications(env));
+    ctx.waitUntil(runScheduled(env, _controller.scheduledTime));
   },
 
 
@@ -383,6 +398,8 @@ type NotificationMention = {
   pullRequestNumber?: number;
   repoFullName: string;
   ownerLogin: string;
+  /** When the mentioning item was created (or last updated); used for the D1 switch-over baseline. */
+  createdAt?: string;
 };
 
 type NotificationMentionCandidate = NotificationMention & {
@@ -528,8 +545,8 @@ function chooseBestNotificationMention(
     return null;
   }
 
-  const { timestamp: _timestamp, source: _source, ...mention } = best;
-  return mention;
+  const { timestamp, source: _source, ...mention } = best;
+  return { ...mention, ...(timestamp ? { createdAt: timestamp } : {}) };
 }
 
 async function fetchGithubApiJsonOrNull<T>(options: {
@@ -769,6 +786,7 @@ async function fetchNotificationMention(
         event === "pull_request_review_comment" ? issueNumber : undefined,
       repoFullName,
       ownerLogin,
+      createdAt: comment.created_at,
     };
   }
 
@@ -817,13 +835,17 @@ async function getGithubMentionDedupeCache(): Promise<Cache> {
   return caches.open(GITHUB_MENTION_DEDUPE_CACHE);
 }
 
-async function wasGithubMentionEnqueued(identity: string): Promise<boolean> {
+async function wasGithubMentionEnqueued(env: Env, identity: string, mentionTime?: string): Promise<boolean> {
+  // A mention written before the switch to D1, on a thread the old path already marked
+  // read, was handled by the Cache API path. Unread threads were never handled.
+  if (env.DB) return d1ReceiptSeen(env.DB, `mention:${identity}`, mentionTime ?? null);
   const cache = await getGithubMentionDedupeCache();
   const cached = await cache.match(githubMentionDedupeKey(identity));
   return Boolean(cached);
 }
 
-async function markGithubMentionEnqueued(identity: string): Promise<void> {
+async function markGithubMentionEnqueued(env: Env, identity: string): Promise<void> {
+  if (env.DB) return d1RecordReceipt(env.DB, `mention:${identity}`, "mention");
   const cache = await getGithubMentionDedupeCache();
   const response = new Response("1", {
     headers: {
@@ -868,13 +890,16 @@ async function getNotificationDedupeCache(): Promise<Cache> {
   return caches.open(NOTIFICATION_DEDUPE_CACHE);
 }
 
-async function wasNotificationEnqueued(identity: string): Promise<boolean> {
+async function wasNotificationEnqueued(env: Env, identity: string, notification?: GithubNotification): Promise<boolean> {
+  // Only a notification the old path already marked read can predate the switch to D1.
+  if (env.DB) return d1ReceiptSeen(env.DB, `notification:${identity}`, notification?.unread === false ? notification.updated_at ?? null : null);
   const cache = await getNotificationDedupeCache();
   const cached = await cache.match(notificationDedupeKey(identity));
   return Boolean(cached);
 }
 
-async function markNotificationEnqueued(identity: string): Promise<void> {
+async function markNotificationEnqueued(env: Env, identity: string): Promise<void> {
+  if (env.DB) return d1RecordReceipt(env.DB, `notification:${identity}`, "notification");
   const cache = await getNotificationDedupeCache();
   const response = new Response("1", {
     headers: {
@@ -964,7 +989,7 @@ async function handleNotification(
   }
 
   const dedupeIdentity = notificationDedupeIdentity(notification);
-  if (await wasNotificationEnqueued(dedupeIdentity)) {
+  if (await wasNotificationEnqueued(env, dedupeIdentity, notification)) {
     logNotificationDecision("read.already_enqueued_notification", {
       ...buildNotificationLogContext(notification),
       dedupe_identity: dedupeIdentity,
@@ -976,6 +1001,17 @@ async function handleNotification(
   const mention = await fetchNotificationMention(notification, token);
   if (!mention) {
     logNotificationDecision("read.no_valid_mention", {
+      ...buildNotificationLogContext(notification),
+      dedupe_identity: dedupeIdentity,
+    });
+    await markNotificationThreadRead(threadId, token);
+    return;
+  }
+
+  // Router commands are consumed by router intake (also when rejected or not allowlisted);
+  // they must never reach the local runner.
+  if (parseRouterCommands(mention.body).length > 0) {
+    logNotificationDecision("read.router_command", {
       ...buildNotificationLogContext(notification),
       dedupe_identity: dedupeIdentity,
     });
@@ -1016,7 +1052,7 @@ async function handleNotification(
   }
 
   const mentionIdentity = githubMentionIdentity(payload, mention.event);
-  if (mentionIdentity && await wasGithubMentionEnqueued(mentionIdentity)) {
+  if (mentionIdentity && await wasGithubMentionEnqueued(env, mentionIdentity, notification.unread === false ? mention.createdAt : undefined)) {
     logNotificationDecision("read.duplicate_mention_identity", {
       ...buildNotificationLogContext(notification),
       dedupe_identity: dedupeIdentity,
@@ -1026,7 +1062,7 @@ async function handleNotification(
       issue_number: mention.issueNumber,
       repo: mention.repoFullName,
     });
-    await markNotificationEnqueued(dedupeIdentity);
+    await markNotificationEnqueued(env, dedupeIdentity);
     await markNotificationThreadRead(threadId, token);
     return;
   }
@@ -1053,9 +1089,9 @@ async function handleNotification(
   });
   await env.SMOLPAWS_QUEUE.send(queueMessage);
   if (mentionIdentity) {
-    await markGithubMentionEnqueued(mentionIdentity);
+    await markGithubMentionEnqueued(env, mentionIdentity);
   }
-  await markNotificationEnqueued(dedupeIdentity);
+  await markNotificationEnqueued(env, dedupeIdentity);
   await markNotificationThreadRead(threadId, token);
 }
 
@@ -1100,4 +1136,63 @@ function bufferToHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer))
     .map((value) => value.toString(16).padStart(2, "0"))
     .join("");
+}
+
+
+// ---------------------------------------------------------------- D1 receipts + cron
+
+const RECEIPTS_BASELINE_KEY = "receipts_baseline_at";
+
+/**
+ * D1 replaces the Cache API dedupe. On first use a baseline time is stored; a
+ * notification that is already read and was last updated before it counts as
+ * handled, so mentions the Cache API path had enqueued (and marked read) do not run
+ * again after the switch. Unread notifications were never handled and still run.
+ */
+async function d1ReceiptSeen(db: D1Database, identity: string, updatedAt: string | null): Promise<boolean> {
+  const hit = await db.prepare("SELECT 1 FROM mention_receipts WHERE identity = ?").bind(identity).first();
+  if (hit) return true;
+  if (!updatedAt) return false;
+  const baseline = await getReceiptsBaseline(db);
+  const updated = Date.parse(updatedAt);
+  return Number.isFinite(updated) && updated < baseline;
+}
+
+async function d1RecordReceipt(db: D1Database, identity: string, kind: "mention" | "notification"): Promise<void> {
+  await db
+    .prepare("INSERT INTO mention_receipts (identity, kind, created_at) VALUES (?, ?, ?) ON CONFLICT(identity) DO NOTHING")
+    .bind(identity, kind, Date.now())
+    .run();
+}
+
+async function getReceiptsBaseline(db: D1Database): Promise<number> {
+  await db
+    .prepare("INSERT INTO router_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING")
+    .bind(RECEIPTS_BASELINE_KEY, String(Date.now()))
+    .run();
+  const row = await db.prepare("SELECT value FROM router_settings WHERE key = ?").bind(RECEIPTS_BASELINE_KEY).first<{ value: string }>();
+  return Number(row?.value ?? 0);
+}
+
+/** Minute cron: router intake, then ordinary mentions, then advance router rows. */
+async function runScheduled(env: Env, scheduledTime: number): Promise<void> {
+  if (routerConfigured(env)) {
+    const router = createRouter(env);
+    try {
+      const intake = await router.intake();
+      if (intake) console.log("router.intake", { accepted: intake.accepted.length, rejected: intake.rejected.length, errors: intake.errors.length });
+    } catch (error) {
+      console.error("router.intake_failed", error);
+    }
+    await pollGithubNotifications(env);
+    try {
+      const summary = await router.tick();
+      console.log("router.tick", { claimed: summary.claimed, transitions: summary.transitions, errors: summary.errors });
+      if (new Date(scheduledTime).getUTCMinutes() === 0) await router.purge();
+    } catch (error) {
+      console.error("router.tick_failed", error);
+    }
+    return;
+  }
+  await pollGithubNotifications(env);
 }

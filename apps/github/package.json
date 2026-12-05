@@ -5,10 +5,12 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "tsx --test src/__tests__/*.test.ts",
+    "test": "tsx --test src/__tests__/*.test.ts src/__tests__/managedAgents/*.test.ts",
     "test:agent-server-contract": "tsx --test src/__tests__/agentServerClient.test.ts",
     "test:notifications": "tsx --test src/__tests__/notifications.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "tsx --test src/__tests__/e2e/*.test.ts",
+    "test:all": "npm test && npm run test:e2e"
   },
   "dependencies": {
     "@sinclair/typebox": "^0.34.48"
