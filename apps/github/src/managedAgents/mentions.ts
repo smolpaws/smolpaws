@@ -1,7 +1,7 @@
 // Mention parsing for the hosted router: find real `@smolpaws codex|claude`
 // command tokens in authored Markdown. Code (fenced, indented, inline),
 // blockquotes, HTML comments, link reference definitions and URL destinations
-// never count. See "Authorization and mention parsing" in the plan.
+// never count.
 
 import type { ParsedCommand, Provider } from "./types.js";
 

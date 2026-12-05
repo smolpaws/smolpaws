@@ -836,8 +836,8 @@ async function getGithubMentionDedupeCache(): Promise<Cache> {
 }
 
 async function wasGithubMentionEnqueued(env: Env, identity: string, mentionTime?: string): Promise<boolean> {
-  // A mention written before the switch to D1, on a thread the old path already marked
-  // read, was handled by the Cache API path. Unread threads were never handled.
+  // Before the D1 baseline, receipts lived in the Cache API: a mention older than the
+  // baseline on a thread already marked read counts as handled. Unread threads never were.
   if (env.DB) return d1ReceiptSeen(env.DB, `mention:${identity}`, mentionTime ?? null);
   const cache = await getGithubMentionDedupeCache();
   const cached = await cache.match(githubMentionDedupeKey(identity));
@@ -891,7 +891,7 @@ async function getNotificationDedupeCache(): Promise<Cache> {
 }
 
 async function wasNotificationEnqueued(env: Env, identity: string, notification?: GithubNotification): Promise<boolean> {
-  // Only a notification the old path already marked read can predate the switch to D1.
+  // Only a notification already marked read can be older than the D1 baseline and handled.
   if (env.DB) return d1ReceiptSeen(env.DB, `notification:${identity}`, notification?.unread === false ? notification.updated_at ?? null : null);
   const cache = await getNotificationDedupeCache();
   const cached = await cache.match(notificationDedupeKey(identity));

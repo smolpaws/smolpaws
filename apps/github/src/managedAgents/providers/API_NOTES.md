@@ -1,10 +1,10 @@
-# Provider API notes (fetched 2026-12-05)
+# Provider API reference
 
-These notes back `claudeManaged.ts`, `openaiAgents.ts` and the fakes in
-`src/__tests__/fakes/fakeProviders.ts`. Every fact names the page it came from.
+What `claudeManaged.ts`, `openaiAgents.ts` and the fakes in
+`src/__tests__/fakes/fakeProviders.ts` rely on. Every fact names its source page.
 **UNVERIFIED** marks a gap in the docs; the code isolates each one behind a named
-constant or a comment. No API keys were available, so nothing here was checked
-against a live account. Run the plan's preflight before enabling either provider.
+constant or a comment. `src/__tests__/live/router.live.test.ts` (the `router-live`
+PR label) checks the adapters against the real APIs.
 
 ## Claude Managed Agents
 
@@ -23,7 +23,7 @@ Sources (Markdown versions, fetched with `curl <url>.md`):
 
 ### Headers
 - `anthropic-beta: managed-agents-2026-04-01` is required on every sessions endpoint (S7, S8 "requests must send `managed-agents-2026-04-01`").
-- `anthropic-version` is required. The current docs' examples send `2026-10-21`; `2023-06-01` remains a listed version (S10). The adapter sends `2023-06-01` by default (`CLAUDE_DEFAULT_ANTHROPIC_VERSION`, configurable via `ANTHROPIC_VERSION`), as the plan specifies "the API's normal version header".
+- `anthropic-version` is required. The current docs' examples send `2026-10-21`; `2023-06-01` remains a listed version (S10). The adapter sends `2023-06-01` by default (`CLAUDE_DEFAULT_ANTHROPIC_VERSION`, configurable via `ANTHROPIC_VERSION`).
 - Auth: `x-api-key: <key>` (S1 curl examples). `Authorization: Bearer` is also accepted (skill reference). The adapter uses `x-api-key`.
 - The status code for a missing beta header is not documented (the events doc mentions 404 for thread routes without it). The fake returns 400 (FAKE-ONLY).
 
@@ -55,7 +55,7 @@ Sources (Markdown versions, fetched with `curl <url>.md`):
 - Query: `limit`, `order` (`asc` default, by `processed_at`), `page` (opaque, from `next_page`), `types[]`, `created_at[gt|gte|lt|lte]` (compared against `processed_at`).
 - Response: `{data: [...], next_page: string | null}`. `next_page` is null when there are no more results.
 - Every persisted event has `id`, `type`, `processed_at`. User events can carry `processed_at: null` while queued (skill events reference).
-- Event names (S8): `user.message`, `user.interrupt`, `user.tool_confirmation`, `user.custom_tool_result`, `user.tool_result`, `user.define_outcome`, `agent.message` (content: text blocks), `agent.thinking`, `agent.tool_use`, `agent.tool_result`, `agent.mcp_tool_use`, `agent.mcp_tool_result`, `agent.custom_tool_use`, `agent.thread_context_compacted`, `session.status_running | status_idle | status_rescheduled | status_terminated`, `session.error`, `session.updated`, `session.usage`, `session.deleted`, `session.thread_*`, `span.model_request_start/end` (with `model_usage`), `span.outcome_evaluation_*`. These match the plan's `agent.tool_use` / `agent.tool_result`.
+- Event names (S8): `user.message`, `user.interrupt`, `user.tool_confirmation`, `user.custom_tool_result`, `user.tool_result`, `user.define_outcome`, `agent.message` (content: text blocks), `agent.thinking`, `agent.tool_use`, `agent.tool_result`, `agent.mcp_tool_use`, `agent.mcp_tool_result`, `agent.custom_tool_use`, `agent.thread_context_compacted`, `session.status_running | status_idle | status_rescheduled | status_terminated`, `session.error`, `session.updated`, `session.usage`, `session.deleted`, `session.thread_*`, `span.model_request_start/end` (with `model_usage`), `span.outcome_evaluation_*`.
 - Cursor design (ours): `next_page` when present. Otherwise `created_at[gte]=<last processed_at>` plus the set of event ids already emitted at that timestamp (dedupe on ties). Events with null `processed_at` stop the page until they are processed. A stale page token (400) falls back to the timestamp boundary. **UNVERIFIED:** page-token lifetime is not documented.
 
 ### List sessions: `GET /v1/sessions` (S7)
@@ -92,7 +92,7 @@ were quoted by it, but treat them as one level less certain than the Claude sect
 
 ### Headers / auth
 - `OpenAI-Beta: agents=v1` (required), `Authorization: Bearer <key>`, `Content-Type: application/json` (O2, O3).
-- The key needs `api.agents.read`, `api.agents.write` and `api.responses.write` (O2). This matches the plan.
+- The key needs `api.agents.read`, `api.agents.write` and `api.responses.write` (O2).
 
 ### Create session: `POST /v1/agents/sessions` (O3, O8)
 - `environment` is required: `{type: "none" | "openai_hosted" | "self_hosted", ...}`. `openai_hosted` fields: `environment_id`, `environment_template_id`, `container_size` (small|medium|large, default medium), `desktop`, `network {access: enabled|disabled|restricted, allowed_domains?, blocked_domains?}` (default `enabled`), `packages {npm, python, system}`, `files`, `setup_commands [{command, cwd?}]`, `plugins`, `skills`, `env`, `capability_directories` (O6, O8). There is no documented git-clone or commit-pin field. Use `setup_commands` with network access, or `files`. **UNVERIFIED**, so the adapter leaves repository setup to the configured `OPENAI_AGENTS_ENVIRONMENT_JSON`.
@@ -100,7 +100,7 @@ were quoted by it, but treat them as one level less certain than the Claude sect
 - `agent`: `{model, instructions?, reasoning? {effort, summary}, tools?, multi_agent?, text?, ...}`. `model` is required when `agent_id` is omitted (O8). Examples use `gpt-6-astra`.
 - `input`: a string or an array of `{role: "user", content: [{type: "input_text", text}]}`. It is required for environment `none` or when streaming (O8).
 - `metadata`: up to 16 pairs, keys up to 64 chars, values up to 512 chars (O8). Docs: "Put a unique request ID in `metadata`... Use a metadata filter to find sessions you may have lost" (O3).
-- `spend_control`: `{limit: <USD cents, positive int> | null}`. Omitted means unlimited. The response shows `{limit, consumed}`, where `consumed` is best-effort and can lag; spend can exceed the limit (O4, O8). The plan says to verify OpenAI's controls separately from Claude's, and this is the only per-session cap documented. **No max-turns, max-tokens or timeout fields are documented** (O4).
+- `spend_control`: `{limit: <USD cents, positive int> | null}`. Omitted means unlimited. The response shows `{limit, consumed}`, where `consumed` is best-effort and can lag; spend can exceed the limit (O4, O8). This is the only per-session cap documented. **No max-turns, max-tokens or timeout fields are documented** (O4).
 - Also `review`, `vault_ids`, `stream`, `stream_options`, `access_programs`, `prompt_cache_options`.
 - **Idempotency:** `Idempotency-Key` is documented for `POST .../events` (24 h, O3), not for session create (O8 "does not mention an idempotency header"). `OPENAI_SEND_IDEMPOTENCY_KEY_ON_CREATE = false` (**UNVERIFIED**). O3 warns that retrying create can start a second session.
 
@@ -137,6 +137,6 @@ were quoted by it, but treat them as one level less certain than the Claude sect
 - Session id format (the fake uses `asess_...`).
 - Whether an unknown field in the create body is rejected (the fake rejects it, FAKE-ONLY strictness).
 
-## Differences from the plan text
-- Claude: the plan's names (`agent.tool_use`, `agent.tool_result`, `initial_events`, the beta header, budgets at creation) all match. New facts: the session **list has no metadata filter**, so recovery filters by agent and time and matches client-side. **No create idempotency key.** **Interrupted turns end with `end_turn`.** The stop reason lives on the idle event, not the session.
-- OpenAI: the plan's `POST /v1/agents/sessions`, `openai_hosted`, `OpenAI-Beta: agents=v1`, key scopes and `/items` all match. The budget field is `spend_control.limit` (USD cents). Budget exhaustion shows as session `budget_reached` and turn error `session_budget_exceeded`. The **metadata filter on list is supported.** There is **no create idempotency key**; `Idempotency-Key` is documented only on events. Completion is judged from the root turn's status, not the session's `idle`.
+## Summary of behavior that shapes the adapters
+- Claude: the session **list has no metadata filter**, so recovery filters by agent and time and matches client-side. **No create idempotency key.** **Interrupted turns end with `end_turn`.** The stop reason lives on the idle event, not the session.
+- OpenAI: the budget field is `spend_control.limit` (USD cents). Budget exhaustion shows as session `budget_reached` and turn error `session_budget_exceeded`. The **metadata filter on list is supported.** There is **no create idempotency key**; `Idempotency-Key` is documented only on events. Completion is judged from the root turn's status, not the session's `idle`.

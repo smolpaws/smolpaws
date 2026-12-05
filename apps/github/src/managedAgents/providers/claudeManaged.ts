@@ -17,8 +17,8 @@ import { asRecord, createHttpClient, decodeCursor, encodeCursor, FULL_HISTORY_MA
 export const CLAUDE_DEFAULT_BASE_URL = "https://api.anthropic.com";
 export const CLAUDE_BETA = "managed-agents-2026-04-01";
 /**
- * The plan specifies the API's normal version header; 2023-06-01 is accepted by
- * the API. The current docs' examples send 2026-10-21; either can be configured.
+ * Default `anthropic-version`. The docs' examples send 2026-10-21; set
+ * ANTHROPIC_VERSION to change it.
  */
 export const CLAUDE_DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
 /** Metadata key the router uses to find a session after an ambiguous create. */

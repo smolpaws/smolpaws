@@ -31,7 +31,7 @@ reachable host URL for a deployed Worker; do not deploy or enable ingress withou
 ## Mention router (`@smolpaws codex …` / `@smolpaws claude …`)
 
 `src/managedAgents/` routes these commands to the OpenAI Agents API (Codex) and Claude Managed
-Agents (Claude) and posts the result as SmolPaws. Plan: https://enyst.github.io/arch/github-mention-router.html
+Agents (Claude) and posts the result as SmolPaws.
 
 - Intake: the minute cron scans mention-notification threads (`intake.ts`), parses real mention
   tokens (`mentions.ts`), authorizes by enyst's immutable author id and writes a D1 row (`ledger.ts`).
@@ -45,7 +45,7 @@ Agents (Claude) and posts the result as SmolPaws. Plan: https://enyst.github.io/
 - Claude agent and environment as code: `infra/terraform/`.
 
 Bindings: `DB` (D1, `migrations/`), `RUN_LOGS` (R2). Without them the router is off and the old
-Cache API dedupe stays. With `DB`, D1 receipts replace the Cache API dedupe. Configuration
+Cache API dedupe is used. With `DB`, mention receipts are kept in D1. Configuration
 (vars/secrets): `ROUTER_ACTIVATION_TIME` (unset = intake off), `ROUTER_INTAKE_ENABLED`,
 `ROUTER_PUBLISH_ENABLED`, `ROUTER_CLAUDE_ENABLED`, `ROUTER_CODEX_ENABLED`, `ROUTER_ALLOWED_REPO_IDS`,
 `ROUTER_REQUESTER_GITHUB_IDS`, `ROUTER_AGENT_GITHUB_ID`, `ROUTER_OPERATOR_ISSUE` (`owner/repo#n`),
