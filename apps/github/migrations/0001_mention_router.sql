@@ -1,8 +1,8 @@
--- Durable intake and routing schema for the GitHub Worker.
--- One ledger for ordinary SmolPaws mentions (receipts) and for hosted
--- Codex/Claude requests (router_requests). Times are epoch milliseconds.
+-- Durable intake and routing schema for the GitHub Worker's mention router
+-- (hosted Codex/Claude requests). Ordinary SmolPaws mentions keep their Cache API
+-- dedupe and do not use this database. Times are epoch milliseconds.
 
--- Replaces the Cache API dedupe (wasGithubMentionEnqueued / wasNotificationEnqueued).
+-- Router receipts (e.g. one rejection status comment per request).
 CREATE TABLE IF NOT EXISTS mention_receipts (
   identity    TEXT PRIMARY KEY,           -- e.g. "comment:123", "notification:thr:updated_at"
   kind        TEXT NOT NULL,              -- 'mention' | 'notification' | 'baseline'
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS router_operator_notices (
   created_at   INTEGER NOT NULL
 );
 
--- Small key/value for activation time and the per-surface migration baseline.
+-- Small key/value for router settings.
 CREATE TABLE IF NOT EXISTS router_settings (
   key    TEXT PRIMARY KEY,
   value  TEXT NOT NULL

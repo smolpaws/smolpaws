@@ -210,7 +210,7 @@ export interface Ledger {
   getByClientRequest(principal: string, clientRequestId: string, provider: Provider): Promise<RouterRequest | null>;
 }
 
-/** Replaces the Cache API dedupe for ordinary @smolpaws mentions and notification receipts. */
+/** The router's own idempotency receipts in D1. Ordinary @smolpaws mentions keep their Cache API dedupe. */
 export interface ReceiptStore {
   /** Returns true if this call inserted the receipt (first time), false if it existed. */
   record(identity: string, kind: "mention" | "notification" | "baseline", now: number): Promise<boolean>;

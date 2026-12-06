@@ -4,7 +4,7 @@ import type {
   SmolpawsQueueMessage,
 } from "../../../src/shared/github.js";
 import { dispatchToAgentServer } from "./agentServerClient.js";
-import { createRouter, parseRouterCommands, routerConfigured, type RouterEnv } from "./managedAgents/index.js";
+import { createRouter, routerConfigured, routerOwnsMention, type RouterEnv } from "./managedAgents/index.js";
 
 interface Env extends RouterEnv {
   // GitHub App (webhook-installed repos)
@@ -15,7 +15,8 @@ interface Env extends RouterEnv {
 
   ALLOWED_ACTORS?: string;
   ALLOWED_OWNERS?: string;
-  // Mention router (D1 ledger + R2 run logs). Unbound = router off, Cache API dedupe kept.
+  // Mention router only (D1 ledger + R2 run logs); unbound = router off. Ordinary mention
+  // dedupe always stays on the Cache API, whether or not these are bound.
   DB?: D1Database;
   RUN_LOGS?: R2Bucket;
   ALLOWED_REPOS?: string;
@@ -152,14 +153,20 @@ export default {
       return new Response("Missing repository context", { status: 400 });
     }
 
-    // A router command (@smolpaws codex|claude) never reaches the local runner;
-    // notification intake owns it.
-    if (parseRouterCommands(commentBody).length > 0) {
+    // A router command that notification intake will take must not also reach the relay.
+    // Anything intake does not own (router unbound or off, repo not allowlisted, created
+    // before activation) keeps the ordinary mention behavior.
+    const webhookItem = payload as GithubEventPayload & WebhookItemFields;
+    if (routerOwnsMention(env, {
+      body: commentBody,
+      repoId: webhookItem.repository?.id,
+      createdAt: payload.comment ? webhookItem.comment?.created_at : webhookItem.issue?.created_at,
+    })) {
       return new Response("Ignored router command", { status: 200 });
     }
 
     const mentionIdentity = githubMentionIdentity(payload, event);
-    if (mentionIdentity && await wasGithubMentionEnqueued(env, mentionIdentity)) {
+    if (mentionIdentity && await wasGithubMentionEnqueued(mentionIdentity)) {
       return new Response("Ignored duplicate", { status: 200 });
     }
 
@@ -172,7 +179,7 @@ export default {
 
     await env.SMOLPAWS_QUEUE.send(queueMessage);
     if (mentionIdentity) {
-      await markGithubMentionEnqueued(env, mentionIdentity);
+      await markGithubMentionEnqueued(mentionIdentity);
     }
 
     return new Response("Queued", { status: 202 });
@@ -342,6 +349,13 @@ async function processQueueMessage(
   }
 }
 
+/** Webhook fields GitHub sends that the shared queue payload type does not carry. */
+type WebhookItemFields = {
+  repository?: { id?: number };
+  comment?: { created_at?: string };
+  issue?: { created_at?: string };
+};
+
 type GithubNotification = {
   id?: string;
   reason?: string;
@@ -355,6 +369,7 @@ type GithubNotification = {
     title?: string;
   };
   repository?: {
+    id?: number;
     full_name?: string;
     owner?: { login?: string };
   };
@@ -378,6 +393,7 @@ type GithubMentionIssue = {
   url?: string;
   repository_url?: string;
   pull_request?: unknown;
+  created_at?: string;
 };
 
 type GithubPullRequestReview = {
@@ -398,7 +414,7 @@ type NotificationMention = {
   pullRequestNumber?: number;
   repoFullName: string;
   ownerLogin: string;
-  /** When the mentioning item was created (or last updated); used for the D1 switch-over baseline. */
+  /** When the mentioning item was created; compared with the router activation time. */
   createdAt?: string;
 };
 
@@ -460,6 +476,7 @@ function buildCommentMentionCandidate(options: {
   repoFullName?: string;
   ownerLogin?: string;
   timestamp?: string;
+  createdAt?: string;
   source: string;
 }): NotificationMentionCandidate | null {
   if (!containsMention(options.body)) {
@@ -488,6 +505,7 @@ function buildCommentMentionCandidate(options: {
     repoFullName: options.repoFullName,
     ownerLogin: options.ownerLogin,
     ...(options.timestamp ? { timestamp: options.timestamp } : {}),
+    ...(options.createdAt ? { createdAt: options.createdAt } : {}),
     source: options.source,
   };
 }
@@ -509,6 +527,7 @@ function buildIssueBodyMentionCandidate(options: {
     pullRequestNumber: options.pullRequestNumber,
     repoFullName: options.repoFullName,
     ownerLogin: options.ownerLogin,
+    createdAt: options.issue.created_at,
     source: options.source,
   });
 }
@@ -545,8 +564,8 @@ function chooseBestNotificationMention(
     return null;
   }
 
-  const { timestamp, source: _source, ...mention } = best;
-  return { ...mention, ...(timestamp ? { createdAt: timestamp } : {}) };
+  const { timestamp: _timestamp, source: _source, ...mention } = best;
+  return mention;
 }
 
 async function fetchGithubApiJsonOrNull<T>(options: {
@@ -651,6 +670,7 @@ async function fetchNotificationMentionWithoutLatestComment(
       repoFullName,
       ownerLogin,
       timestamp: comment.updated_at ?? comment.created_at,
+      createdAt: comment.created_at,
       source: "issue_comment",
     });
     if (candidate) {
@@ -677,6 +697,7 @@ async function fetchNotificationMentionWithoutLatestComment(
         repoFullName,
         ownerLogin,
         timestamp: comment.updated_at ?? comment.created_at,
+        createdAt: comment.created_at,
         source: "pull_request_review_comment",
       });
       if (candidate) {
@@ -702,6 +723,7 @@ async function fetchNotificationMentionWithoutLatestComment(
         repoFullName,
         ownerLogin,
         timestamp: review.submitted_at,
+        createdAt: review.submitted_at,
         source: "pull_request_review",
       });
       if (candidate) {
@@ -835,17 +857,15 @@ async function getGithubMentionDedupeCache(): Promise<Cache> {
   return caches.open(GITHUB_MENTION_DEDUPE_CACHE);
 }
 
-async function wasGithubMentionEnqueued(env: Env, identity: string, mentionTime?: string): Promise<boolean> {
-  // Before the D1 baseline, receipts lived in the Cache API: a mention older than the
-  // baseline on a thread already marked read counts as handled. Unread threads never were.
-  if (env.DB) return d1ReceiptSeen(env.DB, `mention:${identity}`, mentionTime ?? null);
+// Ordinary mention dedupe lives in the Cache API only. Binding the router's D1 database
+// does not change it; the router keeps its own receipts in its ledger.
+async function wasGithubMentionEnqueued(identity: string): Promise<boolean> {
   const cache = await getGithubMentionDedupeCache();
   const cached = await cache.match(githubMentionDedupeKey(identity));
   return Boolean(cached);
 }
 
-async function markGithubMentionEnqueued(env: Env, identity: string): Promise<void> {
-  if (env.DB) return d1RecordReceipt(env.DB, `mention:${identity}`, "mention");
+async function markGithubMentionEnqueued(identity: string): Promise<void> {
   const cache = await getGithubMentionDedupeCache();
   const response = new Response("1", {
     headers: {
@@ -890,16 +910,13 @@ async function getNotificationDedupeCache(): Promise<Cache> {
   return caches.open(NOTIFICATION_DEDUPE_CACHE);
 }
 
-async function wasNotificationEnqueued(env: Env, identity: string, notification?: GithubNotification): Promise<boolean> {
-  // Only a notification already marked read can be older than the D1 baseline and handled.
-  if (env.DB) return d1ReceiptSeen(env.DB, `notification:${identity}`, notification?.unread === false ? notification.updated_at ?? null : null);
+async function wasNotificationEnqueued(identity: string): Promise<boolean> {
   const cache = await getNotificationDedupeCache();
   const cached = await cache.match(notificationDedupeKey(identity));
   return Boolean(cached);
 }
 
-async function markNotificationEnqueued(env: Env, identity: string): Promise<void> {
-  if (env.DB) return d1RecordReceipt(env.DB, `notification:${identity}`, "notification");
+async function markNotificationEnqueued(identity: string): Promise<void> {
   const cache = await getNotificationDedupeCache();
   const response = new Response("1", {
     headers: {
@@ -989,7 +1006,7 @@ async function handleNotification(
   }
 
   const dedupeIdentity = notificationDedupeIdentity(notification);
-  if (await wasNotificationEnqueued(env, dedupeIdentity, notification)) {
+  if (await wasNotificationEnqueued(dedupeIdentity)) {
     logNotificationDecision("read.already_enqueued_notification", {
       ...buildNotificationLogContext(notification),
       dedupe_identity: dedupeIdentity,
@@ -1008,9 +1025,14 @@ async function handleNotification(
     return;
   }
 
-  // Router commands are consumed by router intake (also when rejected or not allowlisted);
-  // they must never reach the local runner.
-  if (parseRouterCommands(mention.body).length > 0) {
+  // A router command that notification intake takes (also when it rejects the author) must
+  // not also reach the relay. Anything intake does not own (router unbound or off, repo not
+  // allowlisted, created before activation) keeps the ordinary mention behavior.
+  if (routerOwnsMention(env, {
+    body: mention.body,
+    repoId: notification.repository?.id,
+    createdAt: mention.createdAt,
+  })) {
     logNotificationDecision("read.router_command", {
       ...buildNotificationLogContext(notification),
       dedupe_identity: dedupeIdentity,
@@ -1052,7 +1074,7 @@ async function handleNotification(
   }
 
   const mentionIdentity = githubMentionIdentity(payload, mention.event);
-  if (mentionIdentity && await wasGithubMentionEnqueued(env, mentionIdentity, notification.unread === false ? mention.createdAt : undefined)) {
+  if (mentionIdentity && await wasGithubMentionEnqueued(mentionIdentity)) {
     logNotificationDecision("read.duplicate_mention_identity", {
       ...buildNotificationLogContext(notification),
       dedupe_identity: dedupeIdentity,
@@ -1062,7 +1084,7 @@ async function handleNotification(
       issue_number: mention.issueNumber,
       repo: mention.repoFullName,
     });
-    await markNotificationEnqueued(env, dedupeIdentity);
+    await markNotificationEnqueued(dedupeIdentity);
     await markNotificationThreadRead(threadId, token);
     return;
   }
@@ -1089,9 +1111,9 @@ async function handleNotification(
   });
   await env.SMOLPAWS_QUEUE.send(queueMessage);
   if (mentionIdentity) {
-    await markGithubMentionEnqueued(env, mentionIdentity);
+    await markGithubMentionEnqueued(mentionIdentity);
   }
-  await markNotificationEnqueued(env, dedupeIdentity);
+  await markNotificationEnqueued(dedupeIdentity);
   await markNotificationThreadRead(threadId, token);
 }
 
@@ -1139,40 +1161,7 @@ function bufferToHex(buffer: ArrayBuffer): string {
 }
 
 
-// ---------------------------------------------------------------- D1 receipts + cron
-
-const RECEIPTS_BASELINE_KEY = "receipts_baseline_at";
-
-/**
- * D1 replaces the Cache API dedupe. On first use a baseline time is stored; a
- * notification that is already read and was last updated before it counts as
- * handled, so mentions the Cache API path had enqueued (and marked read) do not run
- * again after the switch. Unread notifications were never handled and still run.
- */
-async function d1ReceiptSeen(db: D1Database, identity: string, updatedAt: string | null): Promise<boolean> {
-  const hit = await db.prepare("SELECT 1 FROM mention_receipts WHERE identity = ?").bind(identity).first();
-  if (hit) return true;
-  if (!updatedAt) return false;
-  const baseline = await getReceiptsBaseline(db);
-  const updated = Date.parse(updatedAt);
-  return Number.isFinite(updated) && updated < baseline;
-}
-
-async function d1RecordReceipt(db: D1Database, identity: string, kind: "mention" | "notification"): Promise<void> {
-  await db
-    .prepare("INSERT INTO mention_receipts (identity, kind, created_at) VALUES (?, ?, ?) ON CONFLICT(identity) DO NOTHING")
-    .bind(identity, kind, Date.now())
-    .run();
-}
-
-async function getReceiptsBaseline(db: D1Database): Promise<number> {
-  await db
-    .prepare("INSERT INTO router_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING")
-    .bind(RECEIPTS_BASELINE_KEY, String(Date.now()))
-    .run();
-  const row = await db.prepare("SELECT value FROM router_settings WHERE key = ?").bind(RECEIPTS_BASELINE_KEY).first<{ value: string }>();
-  return Number(row?.value ?? 0);
-}
+// ---------------------------------------------------------------- cron
 
 /** Minute cron: router intake, then ordinary mentions, then advance router rows. */
 async function runScheduled(env: Env, scheduledTime: number): Promise<void> {

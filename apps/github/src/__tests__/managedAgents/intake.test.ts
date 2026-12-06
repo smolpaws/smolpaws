@@ -195,13 +195,15 @@ test("if accept throws, nothing is marked read and lastScanned is not advanced",
   assert.equal(summary.errors[0].stage, "accept");
 });
 
-test("items created before activation are ignored", async () => {
+test("items created before activation are left for the ordinary relay", async () => {
   const { deps, accepted, sinceSeen } = setup({
     notifications: [notification("1")],
     items: [item("@smolpaws codex old", { createdAt: ACTIVATION - 1, updatedAt: NOW - 1000 })],
   });
-  await scanNotifications(deps);
+  const summary = await scanNotifications(deps);
   assert.equal(accepted.length, 0);
+  assert.deepEqual(summary.markedRead, []);
+  assert.deepEqual(summary.plainMentionThreads.map(({ reason }) => reason), ["plain_mention"]);
   assert.deepEqual(sinceSeen, [ACTIVATION], "first scan of a thread starts at activation time");
 });
 

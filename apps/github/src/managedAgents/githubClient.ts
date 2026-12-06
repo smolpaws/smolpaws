@@ -69,7 +69,8 @@ function positiveInt(value: number, label: string): number {
   return value;
 }
 
-function parseTime(value: unknown): number {
+/** GitHub timestamp → epoch ms; missing or malformed is 0 (before any activation time). */
+export function parseTime(value: unknown): number {
   if (typeof value !== "string") return 0;
   const ms = Date.parse(value);
   return Number.isNaN(ms) ? 0 : ms;

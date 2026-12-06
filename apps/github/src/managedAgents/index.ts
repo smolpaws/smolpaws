@@ -2,9 +2,18 @@
 // Worker environment and exposes the three entry points the Worker calls:
 // accept(request) (via intake and the direct API), tick() and the HTTP routes.
 
-import { createGithubClient } from "./githubClient.js";
+import { createGithubClient, parseTime } from "./githubClient.js";
 import { handleRouterApi } from "./http.js";
-import { assemblePrompt, buildContextSnapshot, freezeCheck, scanNotifications, type IntakeSummary } from "./intake.js";
+import {
+  assemblePrompt,
+  buildContextSnapshot,
+  freezeCheck,
+  isAfterActivation,
+  isRouterRepo,
+  scanNotifications,
+  type IntakeSummary,
+} from "./intake.js";
+import { parseRouterCommands } from "./mentions.js";
 import { createD1Ledger, createD1ReceiptStore, createD1ThreadScanStore } from "./ledger.js";
 import { tick, type LifecycleHooks, type TickSummary } from "./lifecycle.js";
 import { createGithubIssueOperatorNotifier } from "./operator.js";
@@ -57,6 +66,24 @@ function observeInterval(v: string | undefined): number {
 
 export function routerConfigured(env: RouterEnv): env is RouterEnv & { DB: D1Database; RUN_LOGS: R2Bucket } {
   return Boolean(env.DB && env.RUN_LOGS);
+}
+
+/**
+ * True only when notification intake will take this mention as a router command: the router
+ * is bound and intake is on, the repository is on the allowlist, and the item was created at or
+ * after activation. These are the gates scanNotifications applies. Intake also consumes commands
+ * from authors it rejects, so the author is not part of the test. Everything else, including
+ * provider-looking text such as "@smolpaws codex …", stays on the ordinary SmolPaws path.
+ */
+export function routerOwnsMention(
+  env: RouterEnv,
+  item: { body: string; repoId?: unknown; createdAt?: string | null },
+): boolean {
+  if (!routerConfigured(env) || !env.GITHUB_USER_TOKEN) return false;
+  const policy = policyFromEnv(env);
+  if (!policy.intakeEnabled) return false;
+  if (parseRouterCommands(item.body, policy.agentLogin).length === 0) return false;
+  return isRouterRepo(policy, item.repoId) && isAfterActivation(policy, parseTime(item.createdAt));
 }
 
 export function policyFromEnv(env: RouterEnv): RouterPolicy {

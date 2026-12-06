@@ -47,8 +47,8 @@ export interface IntakeSummary {
   /**
    * Notifications the router does not own; hand them to the ordinary SmolPaws path,
    * which must not mark them read on the router's behalf. For repo_not_allowed and
-   * unsupported_subject the thread was not scanned: the plain path should still drop
-   * any body where parseRouterCommands() finds a command.
+   * unsupported_subject the thread was not scanned; router-looking text there is not
+   * the router's and stays an ordinary mention (see routerOwnsMention).
    */
   plainMentionThreads: Array<{ notification: unknown; reason: PlainPathReason }>;
   /** Notifications skipped because they were read and already scanned past their update. */
@@ -83,6 +83,16 @@ const EDIT_TOLERANCE_MS = 2_000;
  */
 export function isEditedItem(item: GithubThreadItem): boolean {
   return item.updatedAt - item.createdAt > EDIT_TOLERANCE_MS;
+}
+
+/** Intake only scans threads in repositories on the router allowlist (by immutable repo id). */
+export function isRouterRepo(policy: Pick<RouterPolicy, "allowedRepoIds">, repoId: unknown): repoId is number {
+  return typeof repoId === "number" && policy.allowedRepoIds.includes(repoId);
+}
+
+/** Intake only takes commands created at or after the activation time; older ones are never its own. */
+export function isAfterActivation(policy: Pick<RouterPolicy, "activationTime">, createdAt: number): boolean {
+  return createdAt >= policy.activationTime;
 }
 
 /** Stable identity of a GitHub request, mirroring the ledger key (repo + surface + item + provider). */
@@ -131,7 +141,7 @@ export async function scanNotifications(deps: IntakeDeps): Promise<IntakeSummary
 
     const repoId = n.repository?.id;
     const repoFullName = n.repository?.full_name;
-    if (typeof repoId !== "number" || !repoFullName || !policy.allowedRepoIds.includes(repoId)) {
+    if (!isRouterRepo(policy, repoId) || !repoFullName) {
       summary.plainMentionThreads.push({ notification: raw, reason: "repo_not_allowed" });
       continue;
     }
@@ -169,12 +179,12 @@ export async function scanNotifications(deps: IntakeDeps): Promise<IntakeSummary
       for (const item of [...items].sort((a, b) => a.createdAt - b.createdAt || a.id - b.id)) {
         if (item.authorId === policy.agentGithubId) continue;
         const commands = parseRouterCommands(item.body, policy.agentLogin);
+        const ownsCommand = commands.length > 0 && isAfterActivation(policy, item.createdAt);
         const relevant = commands.length > 0 || isPlainSmolpawsMention(item.body, policy.agentLogin);
         if (relevant && (!newestRelevant || item.createdAt >= newestRelevant.createdAt)) {
-          newestRelevant = { createdAt: item.createdAt, router: commands.length > 0 };
+          newestRelevant = { createdAt: item.createdAt, router: ownsCommand };
         }
-        if (!commands.length) continue;
-        if (item.createdAt < policy.activationTime) continue;
+        if (!ownsCommand) continue;
 
         const kind: ThreadKind =
           item.surface === "review" || item.surface === "review_comment" || item.surface === "pr_body"

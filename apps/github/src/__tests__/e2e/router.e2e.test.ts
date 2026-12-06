@@ -77,13 +77,19 @@ describe('mention router end to end (workerd, real D1/R2/Queue)', () => {
     evidence.acceptedAfterFirstTick = rows.map((r) => ({ id: r.id, provider: r.provider, state: r.state, intake_key: r.intake_key, frozen_request: r.frozen_request }));
   });
 
-  test('2. the plain @smolpaws mention reaches the SmolPaws relay; no router command ever does', async () => {
+  test('2. mentions the router does not own reach the SmolPaws relay; commands intake takes never do', async () => {
     // The queue consumer forwards asynchronously; give it a moment.
-    for (let i = 0; i < 50 && world.relay.length === 0; i++) await new Promise((r) => setTimeout(r, 100));
-    assert.equal(world.relay.length, 1, JSON.stringify(world.relay));
-    const prompt = String((world.relay[0].body as { prompt?: string }).prompt);
-    assert.match(prompt, /hello there/);
-    for (const call of world.relay) assert.doesNotMatch(JSON.stringify(call.body), /codex|claude/i);
+    for (let i = 0; i < 50 && world.relay.length < 2; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(world.relay.length, 2, JSON.stringify(world.relay));
+    const prompts = world.relay.map((call) => String((call.body as { prompt?: string }).prompt));
+    // The plain mention, and the provider-looking text in a repository intake does not scan,
+    // both keep the ordinary mention path.
+    assert.ok(prompts.some((p) => /hello there/.test(p)), JSON.stringify(prompts));
+    assert.ok(prompts.some((p) => /not an allowed repo/.test(p)), JSON.stringify(prompts));
+    // Nothing from the allowlisted thread intake owns (accepted or rejected) is relayed.
+    for (const call of world.relay) {
+      assert.doesNotMatch(JSON.stringify(call.body), /cancellation and cleanup|replay behavior|exfiltrate|this is quoted/i);
+    }
     evidence.relay = world.relay;
   });
 
