@@ -1,7 +1,7 @@
 # Checks keyless Claude API access from this repository: GitHub's OIDC token is exchanged
-# for a short-lived Anthropic token under the federation rule in ANTHROPIC_WIF_CONFIG
-# (repository variable, JSON with federation_rule_id, organization_id, service_account_id,
-# workspace_id). Engel dispatches it on main.
+# for a short-lived Anthropic token under the smolpaws federation rule below. These ids are
+# identifiers, not credentials: the OIDC token, which only this repository's main can mint,
+# is what proves identity. Engel dispatches it on main.
 name: Anthropic WIF test
 on: workflow_dispatch
 permissions: {}
@@ -15,7 +15,7 @@ jobs:
     steps:
       - name: Exchange GitHub identity and send one test message
         env:
-          WIF_CONFIG: ${{ vars.ANTHROPIC_WIF_CONFIG }}
+          WIF_CONFIG: '{"federation_rule_id":"fdrl_016yRf7avw7biwoPJ9436Hef","organization_id":"72aa64c3-068e-441f-a699-3e88ec7180ad","service_account_id":"svac_01LW62UHi6uxnmMPnKyKD4rn","workspace_id":"wrkspc_01LiysFenmLyCMvcczv15xuW"}'
         run: |
           python3 - <<'PY'
           import json, os, sys, urllib.error, urllib.parse, urllib.request
@@ -49,7 +49,7 @@ jobs:
                   "federation_rule_id", "organization_id", "service_account_id", "workspace_id")}
               assert all(isinstance(v, str) and v for v in fields.values())
           except (AssertionError, KeyError, TypeError, ValueError):
-              sys.exit("Set the ANTHROPIC_WIF_CONFIG repository variable before running this test")
+              sys.exit("WIF_CONFIG in the workflow is incomplete")
 
           oidc = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
           url = oidc + ("&" if "?" in oidc else "?") + urllib.parse.urlencode(
