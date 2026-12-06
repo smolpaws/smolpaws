@@ -51,11 +51,17 @@ Cache API dedupe is used. With `DB`, mention receipts are kept in D1. Configurat
 `ROUTER_REQUESTER_GITHUB_IDS`, `ROUTER_AGENT_GITHUB_ID`, `ROUTER_OPERATOR_ISSUE` (`owner/repo#n`),
 `ROUTER_SERVICE_TOKENS` (JSON principal → sha256 of token), `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`,
 `ACCESS_ALLOWED_EMAILS`, plus provider settings in `src/managedAgents/providers/index.ts`.
+`ROUTER_DAILY_LIMIT`, `ROUTER_MAX_CONCURRENT` and `ROUTER_WATCHDOG_MINUTES` must be positive whole
+numbers when set; a malformed value keeps intake off. Requests come from comments, inline review
+comments and issue/PR bodies that were never edited; review summaries are refused with a status
+comment, because REST cannot show whether someone else edited them.
 
 ```sh
 npm test --prefix apps/github            # unit + module tests (real D1/R2 via Miniflare)
 npm run test:e2e --prefix apps/github    # bundled Worker in workerd, fake GitHub and providers
 ```
 
-Live proof against the real provider APIs: add the `router-live` label to a same-repo PR
-(`.github/workflows/mention-router-live.yml`, LLM environment). It posts a sanitized summary on the PR.
+Live proof against the real provider APIs: Engel adds the `router-live` label to a same-repo PR
+(`.github/workflows/mention-router-live.yml`, LLM environment; the job only starts for Engel's
+GitHub id). Each provider must return a SHA-256 digest that only a command run in its sandbox can
+produce. The workflow posts a sanitized summary on the PR.

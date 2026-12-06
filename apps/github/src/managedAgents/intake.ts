@@ -79,10 +79,9 @@ const EDIT_TOLERANCE_MS = 2_000;
  * True if the item may have been edited after creation. Comments and review comments carry
  * their own updated_at. Issue/PR bodies only expose the thread's updated_at, which also moves
  * on unrelated activity, so a body counts as unedited only while the thread itself is untouched.
- * Review summaries expose no edit time and are accepted.
+ * Review summaries are handled separately: REST exposes no edit time for them.
  */
 export function isEditedItem(item: GithubThreadItem): boolean {
-  if (item.surface === "review") return false;
   return item.updatedAt - item.createdAt > EDIT_TOLERANCE_MS;
 }
 
@@ -224,6 +223,22 @@ export async function scanNotifications(deps: IntakeDeps): Promise<IntakeSummary
             requesterLogin: item.authorLogin || undefined,
             request: command.text,
           };
+          if (item.surface === "review") {
+            // A review summary exposes no edit time over REST, and anyone with write access can
+            // edit it, so its text cannot be tied to its author. Ask for a comment instead.
+            const reason = "review_summary_unverifiable";
+            summary.rejected.push({ itemId: item.id, surface: item.surface, provider: command.provider, reason });
+            log("router.intake.rejected", { repoId, thread: thread.number, itemId: item.id, surface: item.surface, provider: command.provider, reason });
+            if (deps.onRejected) {
+              try {
+                await deps.onRejected(input, reason);
+              } catch (error) {
+                failed = true;
+                summary.errors.push({ notificationId, stage: "accept", message: errorMessage(error) });
+              }
+            }
+            continue;
+          }
           try {
             const result = await deps.accept(input);
             if (result.status === "rejected" && SURFACED_REJECTIONS.has(result.reason) && deps.onRejected) {
@@ -417,12 +432,13 @@ export function assemblePrompt(
     "",
     `Repository: ${row.repoFullName}`,
     `Thread: ${row.threadKind === "pull" ? "pull request" : "issue"} #${row.threadNumber}${thread.title ? ` "${thread.title}"` : ""} — ${threadUrl}`,
-    `Target commit: ${sha ?? "unknown (use the default branch head and say which commit you assessed)"}`,
+    `Target commit: ${sha ?? "none given (use the default branch head)"}`,
     ...(row.sourceUrl ? [`Request source: ${row.sourceUrl}`] : []),
     "",
     snapshot ? snapshot.text : "(no thread context)",
     "",
     "OUTPUT INSTRUCTIONS:",
+    "- Work on the target commit: if your checkout is not already at it, check it out first. Start your answer with the commit you actually examined, or say that you had no checkout.",
     "- Answer the request above as findings: concrete, with file and line references where relevant.",
     "- Cite only tests and commands you actually ran, with their results; say plainly if you ran none.",
     "- Do not post to GitHub or any other external service; the router publishes your answer.",

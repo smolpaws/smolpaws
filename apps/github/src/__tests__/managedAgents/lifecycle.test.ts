@@ -153,8 +153,10 @@ class FakeProvider implements ProviderAdapter {
     for (let i = 0; i < s.events.length; i += this.pageSize) yield s.events.slice(i, i + this.pageSize);
   }
 
+  cancelFails = false;
   async cancel(sessionId: string): Promise<void> {
     this.cancelCalls.push(sessionId);
+    if (this.cancelFails) throw new Error('503 cancel unavailable');
     const s = this.sessions.get(sessionId);
     if (s) s.status = 'failed';
   }
@@ -227,8 +229,10 @@ class FakeGithub implements GithubClient {
     return [];
   }
   async markThreadRead(): Promise<void> {}
-  async getRepositoryById(): Promise<{ id: number; fullName: string } | null> {
-    return null;
+  /** Current name of REPO; tests rename it to check that replies follow the id. */
+  repoName: string | null = REPO_NAME;
+  async getRepositoryById(id: number): Promise<{ id: number; fullName: string } | null> {
+    return id === REPO && this.repoName ? { id: REPO, fullName: this.repoName } : null;
   }
   async getRepository(): Promise<{ id: number; fullName: string } | null> {
     return { id: REPO, fullName: REPO_NAME };
@@ -258,8 +262,10 @@ class FakeGithub implements GithubClient {
     this.comments.push(c);
     return c;
   }
-  async postIssueComment(_repo: string, number: number, body: string): Promise<{ id: number; url: string }> {
+  postedRepos: string[] = [];
+  async postIssueComment(repo: string, number: number, body: string): Promise<{ id: number; url: string }> {
     this.postCalls++;
+    this.postedRepos.push(repo);
     const mode = this.postModes.shift() ?? 'ok';
     if (mode === 'hang_before_post') return new Promise(() => {});
     if (mode === 'rate_limited') throw new GithubRateLimitError('secondary rate limit', 403, 'https://api.github.com/x', T0 + 3_600_000);
@@ -731,6 +737,25 @@ test('watchdog: session canceled, failed with reason watchdog, status comment an
     assert.match(env.notices[0].body, /codex-sess-1/);
     assert.equal(r.operatorNotified, 'failed');
     assert.ok(await env.logs.read(id));
+    assert.match(r.stateReason ?? '', /session canceled$/);
+  });
+});
+
+test('watchdog: a failed cancel is reported as failed, not as canceled', async () => {
+  await withEnv({}, async (env) => {
+    const id = await env.accept('codex', 34);
+    await env.runTick();
+    env.codex.cancelFails = true;
+    for (let i = 0; i < 21; i++) {
+      env.clock.advance(MINUTE);
+      await env.runTick();
+    }
+    const r = await env.row(id);
+    assert.equal(r.state, 'failed');
+    assert.match(r.stateReason ?? '', /cancel failed, so the session may still be running/);
+    assert.doesNotMatch(r.stateReason ?? '', /session canceled/);
+    assert.equal(env.notices.length, 1);
+    assert.match(env.notices[0].body, /may still be running/);
   });
 });
 
@@ -772,8 +797,37 @@ test('stale head: reply says the PR head moved since assessment', async () => {
     assert.equal(r.state, 'delivered');
     assert.equal(r.targetSha, SHA_A);
     const body = env.github.thread(28)[0].body;
-    assert.ok(body.includes(`assessed commit \`${SHA_A.slice(0, 12)}\``));
-    assert.ok(body.includes(`PR head moved to \`${SHA_B.slice(0, 12)}\` since assessment`));
+    assert.ok(body.includes(`target commit \`${SHA_A.slice(0, 12)}\``));
+    assert.ok(body.includes(`PR head has since moved to \`${SHA_B.slice(0, 12)}\``));
+  });
+});
+
+test('replies follow the repository id: renamed repo gets the new name, unreachable repo gets nothing', async () => {
+  await withEnv({}, async (env) => {
+    const renamed = await env.accept('codex', 31);
+    const gone = await env.accept('claude', 32);
+    await env.runTick();
+    env.codex.finish(renamed, 'ok');
+    env.claude.finish(gone, 'ok');
+    env.github.repoName = 'smolpaws/renamed';
+    env.clock.advance(MINUTE);
+    await env.runTick();
+    const r = await env.row(renamed);
+    assert.equal(r.state, 'delivered');
+    assert.ok(env.github.postedRepos.length > 0);
+    assert.ok(env.github.postedRepos.every((n) => n === 'smolpaws/renamed'));
+
+    env.github.repoName = null;
+    const before = env.github.postCalls;
+    const late = await env.accept('codex', 33);
+    await env.runTick();
+    env.codex.finish(late, 'ok');
+    env.clock.advance(MINUTE);
+    await env.runTick();
+    const g = await env.row(late);
+    assert.equal(g.state, 'failed');
+    assert.match(g.stateReason ?? '', /no longer reachable/);
+    assert.equal(env.github.postCalls, before);
   });
 });
 

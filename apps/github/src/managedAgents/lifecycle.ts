@@ -187,14 +187,14 @@ function shortSha(sha: string): string {
   return sha.replace(/[^0-9a-f]/gi, "").slice(0, 12);
 }
 
-/** Marker + header (provider, model, assessed commit, head-moved note, run log) + quoted request + findings. */
+/** Marker + header (provider, model, target commit, head-moved note, run log) + quoted request + findings. */
 export function buildReplyBody(row: RouterRequest, policy: RouterDeps["policy"], currentHeadSha: string | null): string {
   const model = (row.providerModel ?? "unknown model").replace(/`/g, "");
   const parts = [`${PROVIDER_LABEL[row.provider]} · model \`${model}\``];
   if (row.targetSha) {
-    let commit = `assessed commit \`${shortSha(row.targetSha)}\``;
+    let commit = `target commit \`${shortSha(row.targetSha)}\``;
     if (currentHeadSha && currentHeadSha !== row.targetSha) {
-      commit += ` (PR head moved to \`${shortSha(currentHeadSha)}\` since assessment)`;
+      commit += ` (PR head has since moved to \`${shortSha(currentHeadSha)}\`)`;
     }
     parts.push(commit);
   } else {
@@ -607,15 +607,18 @@ function watchdogExpired(ctx: TickContext, w: RowWork): boolean {
 }
 
 async function watchdog(ctx: TickContext, w: RowWork, adapter: ProviderAdapter, sessionId: string): Promise<boolean> {
+  let cancelOutcome = "session canceled";
   try {
     await adapter.cancel(sessionId);
   } catch (e) {
+    // The session may still be running and spending; say so in the status and operator notice.
+    cancelOutcome = "cancel failed, so the session may still be running";
     ctx.log("router.cancel_failed", { requestId: w.row.id, message: errMessage(e) });
   }
   const full = await fullRead(ctx, w, adapter, sessionId);
   if (full.patch.logBytes !== undefined) await w.advance(full.patch);
   const minutes = Math.round(ctx.deps.policy.watchdogMs / 60_000);
-  return finishWithStatus(ctx, w, "failed", `watchdog: no answer within ${minutes} minutes; session canceled`, true);
+  return finishWithStatus(ctx, w, "failed", `watchdog: no answer within ${minutes} minutes; ${cancelOutcome}`, true);
 }
 
 /** Terminal full read into R2. Best effort: the incremental log remains if it fails. */
@@ -716,9 +719,25 @@ async function stepPublishing(ctx: TickContext, w: RowWork): Promise<boolean> {
 
 async function publishNow(ctx: TickContext, w: RowWork, plan: PublishPlan): Promise<boolean> {
   const { github } = ctx.deps;
+  // Post by the repository's immutable id: re-resolve its current name so a rename or transfer
+  // can never send the reply to whatever repository now holds the old name.
+  let repoFullName: string;
+  try {
+    const repo = await github.getRepositoryById(w.row.repoId);
+    if (!repo || repo.id !== w.row.repoId) {
+      const reason = `repository ${w.row.repoId} is no longer reachable; nothing posted`;
+      return finalize(ctx, w, { ...plan, final: plan.publish === "reply" ? "failed" : plan.final, reason, notify: true, commentDone: true }, null);
+    }
+    repoFullName = repo.fullName;
+  } catch (e) {
+    // Nothing was posted yet, so retrying later is safe.
+    const at = isRateLimit(e) ? ctx.noteRateLimit(e) : ctx.now() + ctx.interval;
+    await w.advance({ stateReason: encodePlan({ ...plan, notPosted: true }), nextAttemptAt: Math.max(at, ctx.now() + 1000) });
+    return false;
+  }
   let res: { id: number; url: string };
   try {
-    res = await github.postIssueComment(w.row.repoFullName, w.row.threadNumber, w.row.replyBody!);
+    res = await github.postIssueComment(repoFullName, w.row.threadNumber, w.row.replyBody!);
   } catch (e) {
     if (isRateLimit(e)) {
       // A rate-limit rejection proves nothing was created.

@@ -109,7 +109,7 @@ describe('mention router end to end (workerd, real D1/R2/Queue)', () => {
       assert.ok(reply.body.includes(String(row.reply_marker)), 'hidden run marker present');
       assert.match(reply.body, new RegExp(row.provider === 'claude' ? 'Claude' : 'Codex', 'i'));
       assert.ok(reply.body.includes(String(row.provider_model)), 'model named');
-      assert.ok(reply.body.includes(HEAD.slice(0, 7)), 'assessed commit named');
+      assert.ok(reply.body.includes(HEAD.slice(0, 7)), 'target commit named');
       assert.ok(reply.body.includes(`https://smolpaws.liberty-labs.org/runs/${row.id}`), 'run log linked');
       assert.match(reply.body, row.provider === 'claude' ? /pytest tests\/test_cancel\.py/ : /uv run pytest -k cleanup/);
       assert.doesNotMatch(reply.body, /@smolpaws/i, 'no live command tokens in replies');

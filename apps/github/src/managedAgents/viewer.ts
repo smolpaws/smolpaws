@@ -248,7 +248,7 @@ export function renderRunPage(row: RouterRequest, events: unknown[] | null): str
     ["Thread", link(threadUrl(row), `${row.repoFullName}#${row.threadNumber} (${row.threadKind})`)],
     ["Source", row.sourceUrl ? link(row.sourceUrl, `${row.surface} ${row.sourceId ?? ""}`) : escapeHtml(row.surface)],
     ["Requester", escapeHtml(`${row.requesterLogin ?? row.requesterId} (${row.requesterKind})`)],
-    ["Assessed commit", escapeHtml(row.targetSha ?? "—")],
+    ["Target commit", escapeHtml(row.targetSha ?? "—")],
     ["Policy", escapeHtml(row.policyVersion)],
     ["Created", escapeHtml(fmtTime(row.createdAt))],
     ["Dispatched", escapeHtml(fmtTime(row.dispatchedAt))],

@@ -41,8 +41,19 @@ export interface RouterEnv {
 }
 
 const flag = (v: string | undefined) => v === "1" || v?.toLowerCase() === "true";
-const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) ? Number(v) : d);
+/** Unset → default; set but not a positive whole number → NaN, which keeps intake off. */
+const posInt = (v: string | undefined, d: number) => {
+  if (v === undefined || v.trim() === "") return d;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : NaN;
+};
 const list = (v: string | undefined) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+
+/** Milliseconds between observations of a running session; 0 is allowed, malformed means 60 s. */
+function observeInterval(v: string | undefined): number {
+  const n = Number(v);
+  return v !== undefined && v.trim() !== "" && Number.isSafeInteger(n) && n >= 0 ? n : 60_000;
+}
 
 export function routerConfigured(env: RouterEnv): env is RouterEnv & { DB: D1Database; RUN_LOGS: R2Bucket } {
   return Boolean(env.DB && env.RUN_LOGS);
@@ -51,6 +62,10 @@ export function routerConfigured(env: RouterEnv): env is RouterEnv & { DB: D1Dat
 export function policyFromEnv(env: RouterEnv): RouterPolicy {
   const activation = env.ROUTER_ACTIVATION_TIME ? Date.parse(env.ROUTER_ACTIVATION_TIME) : NaN;
   const serviceTokens = parseServiceTokens(env.ROUTER_SERVICE_TOKENS);
+  const maxConcurrent = posInt(env.ROUTER_MAX_CONCURRENT, 2);
+  const dailyLimit = posInt(env.ROUTER_DAILY_LIMIT, 20);
+  const watchdogMinutes = posInt(env.ROUTER_WATCHDOG_MINUTES, 20);
+  const limitsValid = [maxConcurrent, dailyLimit, watchdogMinutes].every(Number.isFinite);
   return {
     version: env.ROUTER_POLICY_VERSION ?? "2026-12-05.1",
     allowedRepoIds: list(env.ROUTER_ALLOWED_REPO_IDS).map(Number).filter(Number.isInteger),
@@ -61,12 +76,15 @@ export function policyFromEnv(env: RouterEnv): RouterPolicy {
     // No activation time means intake stays off: nothing old can ever run.
     activationTime: Number.isFinite(activation) ? activation : Number.MAX_SAFE_INTEGER,
     // Intake also needs somewhere to send operator notices, or unknown states would go unseen.
-    intakeEnabled: flag(env.ROUTER_INTAKE_ENABLED) && Number.isFinite(activation) && Boolean(parseIssueTarget(env.ROUTER_OPERATOR_ISSUE)),
+    // A malformed limit keeps intake off rather than falling back to a default nobody chose.
+    intakeEnabled:
+      flag(env.ROUTER_INTAKE_ENABLED) && Number.isFinite(activation) && Boolean(parseIssueTarget(env.ROUTER_OPERATOR_ISSUE)) && limitsValid,
     publishEnabled: flag(env.ROUTER_PUBLISH_ENABLED),
     providerEnabled: { claude: flag(env.ROUTER_CLAUDE_ENABLED), codex: flag(env.ROUTER_CODEX_ENABLED) },
-    maxConcurrent: num(env.ROUTER_MAX_CONCURRENT, 2),
-    dailyLimit: num(env.ROUTER_DAILY_LIMIT, 20),
-    watchdogMs: num(env.ROUTER_WATCHDOG_MINUTES, 20) * 60_000,
+    // Invalid values fall to 0 so nothing is admitted even if a caller ignores intakeEnabled.
+    maxConcurrent: Number.isFinite(maxConcurrent) ? maxConcurrent : 0,
+    dailyLimit: Number.isFinite(dailyLimit) ? dailyLimit : 0,
+    watchdogMs: (Number.isFinite(watchdogMinutes) ? watchdogMinutes : 20) * 60_000,
     maxRequestBytes: 16 * 1024,
     contextMaxComments: 20,
     contextMaxBytes: 32 * 1024,
@@ -104,6 +122,8 @@ const REJECTION_TEXT: Record<string, string> = {
   request_too_large: "the request is over 16 KiB; please shorten it and ask again in a new comment",
   request_empty: "the request has no text after the provider name",
   provider_disabled: "that provider is switched off right now",
+  review_summary_unverifiable:
+    "requests in a review summary can't be verified, because anyone with write access can edit one without a trace; please ask in a regular or inline comment",
 };
 
 export interface Router {
@@ -150,7 +170,7 @@ export function createRouter(
     log: (event, details) => console.log(event, details),
   };
   const hooks: LifecycleHooks = {
-    observeIntervalMs: num(env.ROUTER_OBSERVE_INTERVAL_MS, 60_000),
+    observeIntervalMs: observeInterval(env.ROUTER_OBSERVE_INTERVAL_MS),
     freezeCheck: (row) => freezeCheck(github, row, policy.agentLogin),
     async buildContext(row) {
       if (row.intakeKind === "direct") {
@@ -180,6 +200,10 @@ export function createRouter(
       return scanNotifications({
         github, scans: deps.scans, policy, clock, log: deps.log, accept,
         async onRejected(input, reason) {
+          if (!policy.publishEnabled) {
+            deps.log?.("router.intake.rejection_not_posted", { repoId: input.repoId, thread: input.threadNumber, reason });
+            return;
+          }
           // Claim first (D1 receipt) so rescans of the thread never post twice.
           const key = `rejected:${input.repoId}:${input.surface}:${input.sourceId}:${input.provider}`;
           if (!(await deps.receipts.record(key, "mention", clock.now()))) return;

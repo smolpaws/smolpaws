@@ -11,6 +11,7 @@
 // type counts and usage. Never writes keys; every string passes the router's scrubber.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,9 +34,12 @@ const ANTHROPIC_HEADERS = () => ({
 });
 
 const MARK = `router-live-${Date.now().toString(36)}`;
+// The prompt holds only the input; the SHA-256 digest appears in the reply only if a tool computed it.
 const TASK = (provider: string) =>
-  `Live check for the ${provider} route. In your sandbox, run the shell command \`echo ${MARK}-${provider} && python3 --version\` ` +
+  `Live check for the ${provider} route. In your sandbox, run the shell command ` +
+  `\`python3 -c "import hashlib; print(hashlib.sha256(b'${MARK}-${provider}').hexdigest())"\` ` +
   'and reply with exactly what it printed, then one sentence saying which tool you used. Do not ask questions.';
+const EXPECTED_DIGEST = (provider: string) => createHash('sha256').update(`${MARK}-${provider}`).digest('hex');
 
 async function anthropic(path: string, body: unknown): Promise<Record<string, unknown>> {
   const res = await fetch(`https://api.anthropic.com${path}`, { method: 'POST', headers: ANTHROPIC_HEADERS(), body: JSON.stringify(body) });
@@ -154,6 +158,8 @@ describe('mention router LIVE against the real provider APIs', { skip: !LIVE && 
         usage: row.usage_json ? JSON.parse(String(row.usage_json)) : null,
         runLog: { key: log ? `runs/${row.id}/events.jsonl` : null, events: events.length, pendingChunks: chunks.objects.length, eventTypes: types },
         reply: reply?.body ?? null,
+        expectedDigest: EXPECTED_DIGEST(String(row.provider)),
+        digestInReply: Boolean(reply?.body.includes(EXPECTED_DIGEST(String(row.provider)))),
       };
     }
 
@@ -163,7 +169,7 @@ describe('mention router LIVE against the real provider APIs', { skip: !LIVE && 
       assert.equal(row.state, 'delivered', `${p}: delivered (was ${row.state}: ${row.state_reason})`);
       const reply = replies.find((c) => c.id === Number(row.reply_comment_id));
       assert.ok(reply, `${p}: reply posted`);
-      assert.ok(reply.body.includes(`${MARK}-${p}`), `${p}: the reply carries the output of a command the agent really ran`);
+      assert.ok(reply.body.includes(EXPECTED_DIGEST(p)), `${p}: the reply carries a digest only a command run in the sandbox could produce`);
       assert.doesNotMatch(reply.body, /@smolpaws/i);
       const info = (summary.providers as Record<string, { runLog: { events: number } }>)[p];
       assert.ok(info.runLog.events >= 3, `${p}: run log captured (${info.runLog.events} events)`);
@@ -186,6 +192,7 @@ function renderMarkdown(s: Record<string, unknown>): string {
     lines.push('', `### ${p === 'claude' ? 'Claude (Managed Agents)' : 'Codex (OpenAI Agents API)'}`, '',
       `- State: **${info.state}**${info.stateReason ? ` (${info.stateReason})` : ''}`,
       `- Model: \`${info.model}\` · session \`${info.sessionId}\``,
+      `- Computed digest in reply: **${info.digestInReply ? 'yes' : 'no'}** (expected \`${info.expectedDigest}\`)`,
       `- Run log: ${log.events} events · ${Object.entries(log.eventTypes).map(([k, v]) => `${k}×${v}`).join(', ')}`,
       `- Usage: \`${JSON.stringify(info.usage)}\``, '', '<details><summary>Reply as it would be posted</summary>', '', '```markdown', String(info.reply ?? '(none)'), '```', '</details>');
   }

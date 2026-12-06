@@ -3,7 +3,10 @@ name: Mention router live check
 # Runs the router's live proof (src/__tests__/live/router.live.test.ts): the bundled Worker
 # with real D1/R2 and cron, talking to the REAL Claude Managed Agents and OpenAI Agents APIs.
 # GitHub stays a fake inside the test; the only real GitHub write is the summary comment below.
-# Trigger: add the `router-live` label to a same-repository PR, or run it manually on main.
+# Trigger: Engel adds the `router-live` label to a same-repository PR, or runs it manually.
+# The job runs the PR's own code with provider keys, so only Engel's GitHub id (6080905) can
+# start it. The LLM environment's own protection rules (required reviewer, allowed branches)
+# are the second gate, since they also cover any other workflow that names the environment.
 
 on:
   workflow_dispatch:
@@ -22,6 +25,7 @@ jobs:
   live:
     if: >-
       github.repository == 'smolpaws/smolpaws' &&
+      github.event.sender.id == 6080905 &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.label.name == 'router-live' &&
         github.event.pull_request.head.repo.full_name == github.repository))

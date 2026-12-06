@@ -217,7 +217,8 @@ test("overlap re-scan yields identical accept inputs and keys (idempotent at the
   assert.equal(s1.accepted[0].key, s2.accepted[0].key);
 });
 
-test("review summaries, review comments and PR bodies are picked up", async () => {
+test("review comments and PR bodies are picked up; review summaries are refused visibly", async () => {
+  const surfaced: Array<[number | undefined, string]> = [];
   const { deps, accepted } = setup({
     notifications: [notification("1")],
     items: [
@@ -226,15 +227,16 @@ test("review summaries, review comments and PR bodies are picked up", async () =
       item("@smolpaws claude inline ask", { id: 51, surface: "review_comment" }),
     ],
   });
-  await scanNotifications(deps);
+  const summary = await scanNotifications({ ...deps, onRejected: async (input, reason) => { surfaced.push([input.sourceId, reason]); } });
   assert.deepEqual(
     accepted.map((a) => [a.surface, a.sourceId, a.provider, a.request]),
     [
       ["pr_body", 5, "claude", "body ask"],
-      ["review", 50, "codex", "review ask"],
       ["review_comment", 51, "claude", "inline ask"],
     ],
   );
+  assert.deepEqual(surfaced, [[50, "review_summary_unverifiable"]]);
+  assert.deepEqual(summary.rejected.map((r) => [r.itemId, r.reason]), [[50, "review_summary_unverifiable"]]);
 });
 
 test("plain @smolpaws mention as newest item goes to the plain path and is not marked read", async () => {
@@ -434,11 +436,10 @@ test("an edited enyst comment cannot carry a request (REST cannot say who edited
     items: [
       item("@smolpaws codex added later by someone with write access", { id: 1, updatedAt: NOW - 1_000 }),
       item("@smolpaws claude fresh", { id: 2, updatedAt: NOW - 60_000 + 1_500 }), // within tolerance
-      item("@smolpaws codex review summary", { id: 3, surface: "review", updatedAt: NOW }), // no edit time exposed
     ],
   });
   const summary = await scanNotifications(deps);
-  assert.deepEqual(accepted.map((a) => a.sourceId).sort(), [2, 3]);
+  assert.deepEqual(accepted.map((a) => a.sourceId).sort(), [2]);
   assert.deepEqual(summary.rejected.map((r) => [r.itemId, r.reason]), [[1, "edited_unverifiable"]]);
 });
 
