@@ -24,7 +24,7 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    environment: LLM
+    environment: claude-managed-live
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -45,11 +45,11 @@ jobs:
           ROUTER_LIVE: '1'
           ROUTER_LIVE_OUT: ${{ github.workspace }}/artifacts/router-live
           WRANGLER_SEND_METRICS: 'false'
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.CLAUDE_MAX_API_KEY }}
           OPENAI_API_KEY: ''
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo '::error::Missing ANTHROPIC_API_KEY in the LLM environment.'
+            echo '::error::Missing CLAUDE_MAX_API_KEY in the claude-managed-live environment.'
             exit 1
           fi
           npx tsx --test src/__tests__/live/router.live.test.ts
