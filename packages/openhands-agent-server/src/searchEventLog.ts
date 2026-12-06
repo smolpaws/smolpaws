@@ -33,7 +33,7 @@ class EventIndexFileStore extends LocalFileStore {
   refreshIndex(log: EventLog): void {
     this.listingError = undefined;
     log.refresh();
-    if (this.listingError !== undefined) throw this.listingError;
+    if (this.listingError !== undefined) throw new Error('Failed to refresh conversation event index', { cause: this.listingError });
   }
 }
 

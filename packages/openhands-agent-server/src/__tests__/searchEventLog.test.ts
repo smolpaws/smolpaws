@@ -40,7 +40,7 @@ test('a failed index scan is retried at the same directory stamp', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
     const listing = vi.spyOn(LocalFileStore.prototype, 'list').mockImplementation(() => { throw new Error('EIO'); });
     try {
-      expect(refreshSearchIndex).toThrow('EIO');
+      expect(refreshSearchIndex).toThrow('Failed to refresh conversation event index');
       listing.mockRestore();
       refreshSearchIndex();
       expect(log.get(0)).toEqual(outside);
