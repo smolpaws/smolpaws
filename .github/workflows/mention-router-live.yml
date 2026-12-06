@@ -1,0 +1,66 @@
+name: Mention router live check
+
+# Runs the router's live proof (src/__tests__/live/router.live.test.ts): the bundled Worker
+# with real D1/R2 and cron, talking to the REAL Claude Managed Agents and OpenAI Agents APIs.
+# GitHub stays a fake inside the test. Publish the result to the workflow summary.
+# The environment has provider keys, so only run the reviewed default-branch revision.
+# PRs use the credential-free bundled-Worker scenarios in ordinary CI.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mention-router-live-main
+  cancel-in-progress: false
+
+jobs:
+  live:
+    if: >-
+      github.repository == 'smolpaws/smolpaws' &&
+      github.event.sender.id == 6080905 &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment: LLM
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the GitHub Worker
+        run: npm ci --prefix apps/github
+
+      - name: Live check against the real provider APIs
+        working-directory: apps/github
+        env:
+          ROUTER_LIVE: '1'
+          ROUTER_LIVE_OUT: ${{ github.workspace }}/artifacts/router-live
+          WRANGLER_SEND_METRICS: 'false'
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.CLAUDE_MAX_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_AGENTS_MODEL: ${{ vars.OPENAI_AGENTS_MODEL }}
+        run: npx tsx --test src/__tests__/live/router.live.test.ts
+
+      - name: Publish the sanitized summary
+        if: always()
+        run: |
+          f=artifacts/router-live/summary.md
+          [ -f "$f" ] || printf '## Mention router live check\n\nNo summary was written; see the run log.\n' > "$f"
+          cat "$f" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the sanitized summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: router-live-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/router-live/
+          retention-days: 14
