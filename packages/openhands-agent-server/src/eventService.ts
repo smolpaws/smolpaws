@@ -35,6 +35,7 @@ import { conversationSecretRef, extractConversationSecretUpdates } from './conve
 import { type ConfirmationResponseRequest, type EventPage, type EventSortOrder, textFromContent } from './models.js';
 import type { StoredConversation } from './models.js';
 import { ConversationRunLimitExceeded, RunAdmission, type RunSlot } from './runAdmission.js';
+import { createSearchIndexRefresh } from './searchEventLog.js';
 import { PubSub, type Subscriber } from './pubSub.js';
 import { ConversationProfileRuntime, type ProfileRuntimeOptions, type UpdateConversationRequest } from './profileRuntime.js';
 
@@ -72,6 +73,7 @@ export class EventService {
   readonly stored: StoredConversation;
   readonly eventLog: EventLog;
   readonly state: ConversationState;
+  private readonly refreshSearchIndex: () => void;
   private readonly pubSub = new PubSub<Event>(50, { isStreamingDelta: isStreamingDeltaEvent });
   private readonly errorLogger: ErrorLogger;
   private readonly saveConversation: (stored: StoredConversation) => Promise<void>;
@@ -98,7 +100,11 @@ export class EventService {
     this.runAdmission = options.runAdmission ?? new RunAdmission();
     this.stored = options.stored;
     this.errorLogger = options.errorLogger ?? defaultErrorLogger;
-    this.eventLog = options.eventLog ?? createEventLog(options.stored);
+    const { log, directory } = options.eventLog
+      ? { log: options.eventLog, directory: undefined }
+      : createEventLog(options.stored);
+    this.eventLog = log;
+    this.refreshSearchIndex = createSearchIndexRefresh(log, directory);
     this.state = new ConversationState({ eventLog: this.eventLog, events: options.events ?? [] });
     this.saveConversation = options.saveConversation ?? (async () => undefined);
     this.secretStore = options.secretStore;
@@ -161,13 +167,34 @@ export class EventService {
     timestampGte: Date | null = null,
     timestampLt: Date | null = null,
   ): Promise<EventPage> {
-    const filtered = this.filteredEvents(kind, source, body, timestampGte, timestampLt);
-    const ordered = sortOrder === 'TIMESTAMP_DESC' ? [...filtered].reverse() : filtered;
-    const parsedPageId = pageId === null ? 0 : Number.parseInt(pageId, 10);
-    const start = Number.isNaN(parsedPageId) ? 0 : Math.max(0, parsedPageId);
-    const items = ordered.slice(start, start + limit);
-    const next_page_id = start + limit < ordered.length ? String(start + limit) : null;
-    return { items, next_page_id };
+    this.refreshSearchIndex();
+    const length = this.eventLog.length;
+    const offset = Math.max(0, Number.parseInt(pageId ?? '0', 10) || 0);
+    const read = (position: number) => this.eventLog.get(sortOrder === 'TIMESTAMP_DESC' ? length - 1 - position : position);
+    const matches = eventFilter(kind, source, body, timestampGte, timestampLt);
+    const items: Event[] = [];
+
+    // Relay bookmarks are numeric offsets. Without filters they address the log directly.
+    if (!matches) {
+      const end = Math.min(offset + limit, length);
+      for (let position = offset; position < end; position++) items.push(read(position));
+      return { items, next_page_id: end < length ? String(end) : null };
+    }
+
+    // A filtered offset counts matches in the requested direction. Stop at the first
+    // extra match so the continuation has the same meaning as on previous releases.
+    let skipped = 0;
+    for (let position = 0; position < length; position++) {
+      const event = read(position);
+      if (!matches(event)) continue;
+      if (skipped < offset) {
+        skipped++;
+        continue;
+      }
+      if (items.length === limit) return { items, next_page_id: String(offset + limit) };
+      items.push(event);
+    }
+    return { items, next_page_id: null };
   }
 
   async countEvents(
@@ -177,7 +204,9 @@ export class EventService {
     timestampGte: Date | null = null,
     timestampLt: Date | null = null,
   ): Promise<number> {
-    return this.filteredEvents(kind, source, body, timestampGte, timestampLt).length;
+    const events = this.events();
+    const matches = eventFilter(kind, source, body, timestampGte, timestampLt);
+    return matches ? events.filter(matches).length : events.length;
   }
 
   async sendMessage(message: Message, run = true, eventId?: string): Promise<{ event: Event; created: boolean }> {
@@ -591,29 +620,6 @@ export class EventService {
     await this.pubSub.publish(event);
   }
 
-  private filteredEvents(kind: string | null, source: string | null, body: string | null, timestampGte: Date | null, timestampLt: Date | null): Event[] {
-    const bodyNeedle = body?.toLowerCase() ?? null;
-    return this.events().filter((event) => {
-      if (kind !== null && event.kind !== kind && !kind.endsWith(`.${event.kind}`)) {
-        return false;
-      }
-      if (source !== null && event.source !== source) {
-        return false;
-      }
-      const timestamp = Date.parse(event.timestamp);
-      if (timestampGte !== null && timestamp < timestampGte.getTime()) {
-        return false;
-      }
-      if (timestampLt !== null && timestamp >= timestampLt.getTime()) {
-        return false;
-      }
-      if (bodyNeedle !== null && !eventBody(event).toLowerCase().includes(bodyNeedle)) {
-        return false;
-      }
-      return true;
-    });
-  }
-
   private events(): Event[] {
     this.state.syncFromDisk();
     return this.state.events;
@@ -647,9 +653,11 @@ function safeMaintenanceError(error: unknown): Error {
   return failure;
 }
 
-function createEventLog(stored: StoredConversation): EventLog {
+function createEventLog(stored: StoredConversation): { log: EventLog; directory: string } {
   const root = resolvePersistenceRoot(stored.request.persistence_dir, 'workspace/conversations');
-  return new EventLog(new LocalFileStore(root), conversationEventDir(stored.id));
+  const store = new LocalFileStore(root);
+  const dir = conversationEventDir(stored.id);
+  return { log: new EventLog(store, dir), directory: store.getFullPath(dir) };
 }
 
 function conversationEventDir(conversationId: string): string {
@@ -674,6 +682,21 @@ function sleep(ms: number): Promise<void> {
 
 function isConversationAlreadyRunning(error: unknown): boolean {
   return error instanceof Error && error.message === 'conversation_already_running';
+}
+
+function eventFilter(kind: string | null, source: string | null, body: string | null, since: Date | null, until: Date | null): ((event: Event) => boolean) | null {
+  if (kind === null && source === null && body === null && since === null && until === null) return null;
+  const needle = body?.toLowerCase();
+  return event => {
+    if (kind !== null && event.kind !== kind && !kind.endsWith(`.${event.kind}`)) return false;
+    if (source !== null && event.source !== source) return false;
+    if (since !== null || until !== null) {
+      const timestamp = Date.parse(event.timestamp);
+      if (since !== null && timestamp < since.getTime()) return false;
+      if (until !== null && timestamp >= until.getTime()) return false;
+    }
+    return needle === undefined || eventBody(event).toLowerCase().includes(needle);
+  };
 }
 
 function eventBody(event: Event): string {
