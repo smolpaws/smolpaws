@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import type { EventLog } from '@smolpaws/openhands-agent';
+import { EventLog, LocalFileStore } from '@smolpaws/openhands-agent';
 
 // A filesystem with two-second timestamps can give two consecutive appends the same stamp.
 const directoryTimestampResolutionMs = 2_000n;
@@ -16,15 +16,38 @@ function settledDirectoryStamp(directory: string): string | undefined {
   }
 }
 
-/** Refresh a local append-only directory index only when its entries may have changed. */
-export function createSearchIndexRefresh(eventLog: EventLog, eventDirectory?: string): () => void {
-  if (eventDirectory === undefined) return () => eventLog.refresh();
+// The SDK keeps the old index when a directory listing fails. Surface that failure
+// to search so a transient I/O error cannot cache an incomplete index.
+class EventIndexFileStore extends LocalFileStore {
+  private listingError: unknown;
+
+  override list(filePath: string): string[] {
+    try {
+      return super.list(filePath);
+    } catch (error) {
+      this.listingError = error;
+      throw error;
+    }
+  }
+
+  refreshIndex(log: EventLog): void {
+    this.listingError = undefined;
+    log.refresh();
+    if (this.listingError !== undefined) throw this.listingError;
+  }
+}
+
+export function createLocalSearchEventLog(root: string, dir: string): { log: EventLog; refreshSearchIndex: () => void } {
+  const store = new EventIndexFileStore(root);
+  const directory = store.getFullPath(dir);
+  const log = new EventLog(store, dir);
   let indexedStamp: string | undefined;
-  return () => {
+  function refreshSearchIndex(): void {
     // Sample before refresh so an append racing the scan is picked up on the next search.
-    const stamp = settledDirectoryStamp(eventDirectory);
+    const stamp = settledDirectoryStamp(directory);
     if (stamp !== undefined && stamp === indexedStamp) return;
-    eventLog.refresh();
+    store.refreshIndex(log);
     indexedStamp = stamp;
-  };
+  }
+  return { log, refreshSearchIndex };
 }

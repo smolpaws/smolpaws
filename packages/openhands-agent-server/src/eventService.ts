@@ -10,7 +10,6 @@ import {
   EventLog,
   EVENTS_DIR,
   LocalConversation,
-  LocalFileStore,
   agentErrorEventSchema,
   conversationErrorEventSchema,
   conversationStateUpdateEventSchema,
@@ -35,7 +34,7 @@ import { conversationSecretRef, extractConversationSecretUpdates } from './conve
 import { type ConfirmationResponseRequest, type EventPage, type EventSortOrder, textFromContent } from './models.js';
 import type { StoredConversation } from './models.js';
 import { ConversationRunLimitExceeded, RunAdmission, type RunSlot } from './runAdmission.js';
-import { createSearchIndexRefresh } from './searchEventLog.js';
+import { createLocalSearchEventLog } from './searchEventLog.js';
 import { PubSub, type Subscriber } from './pubSub.js';
 import { ConversationProfileRuntime, type ProfileRuntimeOptions, type UpdateConversationRequest } from './profileRuntime.js';
 
@@ -100,11 +99,9 @@ export class EventService {
     this.runAdmission = options.runAdmission ?? new RunAdmission();
     this.stored = options.stored;
     this.errorLogger = options.errorLogger ?? defaultErrorLogger;
-    const { log, directory } = options.eventLog
-      ? { log: options.eventLog, directory: undefined }
-      : createEventLog(options.stored);
+    const { log, refreshSearchIndex } = createEventLog(options.stored, options.eventLog);
     this.eventLog = log;
-    this.refreshSearchIndex = createSearchIndexRefresh(log, directory);
+    this.refreshSearchIndex = refreshSearchIndex;
     this.state = new ConversationState({ eventLog: this.eventLog, events: options.events ?? [] });
     this.saveConversation = options.saveConversation ?? (async () => undefined);
     this.secretStore = options.secretStore;
@@ -653,11 +650,10 @@ function safeMaintenanceError(error: unknown): Error {
   return failure;
 }
 
-function createEventLog(stored: StoredConversation): { log: EventLog; directory: string } {
+function createEventLog(stored: StoredConversation, supplied?: EventLog) {
+  if (supplied) return { log: supplied, refreshSearchIndex: () => supplied.refresh() };
   const root = resolvePersistenceRoot(stored.request.persistence_dir, 'workspace/conversations');
-  const store = new LocalFileStore(root);
-  const dir = conversationEventDir(stored.id);
-  return { log: new EventLog(store, dir), directory: store.getFullPath(dir) };
+  return createLocalSearchEventLog(root, conversationEventDir(stored.id));
 }
 
 function conversationEventDir(conversationId: string): string {
