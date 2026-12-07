@@ -15,7 +15,7 @@
  * only `{success:true}` and we fall back to the deterministic id with `created:true`.
  */
 import { CONDENSE_REQUEST_TIMEOUT_MS } from './relayCommands.js';
-import type { AgentEvent, AgentServerClient, LaneDescriptor } from './types.js';
+import type { AgentEvent, AgentServerClient, EventSearchOptions, LaneDescriptor } from './types.js';
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -160,11 +160,13 @@ export class HttpAgentServerClient implements AgentServerClient {
     conversationId: string,
     pageId: string | null,
     limit: number,
+    { kind = this.searchKind, sortOrder }: EventSearchOptions = {},
   ): Promise<{ items: AgentEvent[]; nextPageId: string | null }> {
     const params = new URLSearchParams();
     if (pageId !== null) params.set('page_id', pageId);
     params.set('limit', String(limit));
-    if (this.searchKind) params.set('kind', this.searchKind);
+    if (kind) params.set('kind', kind);
+    if (sortOrder) params.set('sort_order', sortOrder);
     const res = await this.request(
       `${this.baseUrl}/api/conversations/${encodeURIComponent(conversationId)}/events/search?${params}`,
       { method: 'GET', headers: this.headers(false) },

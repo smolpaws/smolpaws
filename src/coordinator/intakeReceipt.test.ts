@@ -88,36 +88,87 @@ test('a lost append response is reconciled only after a completed model step inc
   assert.deepEqual(appends, [b.agentEventId, c.agentEventId]);
 });
 
-test('a restarted relay confirms a due retry from its saved cursor before sending any POST', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'relay-due-receipt-'));
+for (const cursor of [null, 0, 110, 113]) {
+  test(`a restarted relay checks the actual log tail before retrying with cursor ${cursor ?? 'absent'}`, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'relay-due-receipt-'));
+    const dbPath = join(root, 'relay.db');
+    const db = new Database(dbPath);
+    let runtime: RelayRuntime | undefined;
+    t.after(async () => { await runtime?.stop(); db.close(); rmSync(root, { recursive: true, force: true }); });
+    const store = new MessageWorkStore(db);
+    const time = Date.now() - 3_600_000;
+    store.resolveLane(lane, conversation, time);
+    store.markLaneConversationReady(lane.laneKey, time);
+    const work = accept(store, 'lost-ack', time);
+    const claim = store.claimReady('previous-process', time, 'intake')!;
+    assert.equal(store.settle(claim, { kind: 'retry', error: 'timed out' }, time), 'retry_wait');
+    const preceding = Array.from({ length: 110 }, (_, index) => ({ id: String(index), kind: 'PauseEvent' }));
+    const history = [...preceding, userEvent(work), boundary(work.agentEventId!, 'answer'), reply('answer')];
+    if (cursor !== null) store.setProjectionCursor(conversation, String(cursor), time);
+    let tailReads = 0;
+
+    let posts = 0;
+    t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts++; return Response.json({ event_id: work.agentEventId, created: false }); }
+      const url = new URL(input);
+      assert.ok(url.pathname.endsWith('/events/search'));
+      const start = Number(url.searchParams.get('page_id'));
+      const limit = Number(url.searchParams.get('limit'));
+      if (url.searchParams.get('sort_order') === 'TIMESTAMP_DESC') {
+        tailReads++;
+        assert.equal(start, 0);
+        assert.equal(limit, 100);
+        assert.equal(url.searchParams.has('kind'), false);
+        return Response.json({ items: history.slice(-limit).reverse(), next_page_id: String(limit) });
+      }
+      return Response.json({ items: history.slice(start, start + limit), next_page_id: null });
+    });
+    runtime = new RelayRuntime({
+      platform: lane.platform, serverUrl: 'http://relay.test', logger: pino({ level: 'silent' }),
+      dbPath, schedulerDbPath: join(root, 'scheduler.db'), target: { validate() {}, async deliver() { return {}; } },
+    });
+    await runtime.runOnce();
+    assert.equal(posts, 0);
+    assert.equal(tailReads, 1);
+    assert.equal(store.getWork(work.id)?.state, 'done');
+    assert.equal(store.getWork(work.id)?.attempts, 1);
+  });
+}
+
+test('a run completing just after the retry tail snapshot is acknowledged without a second run request', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'relay-receipt-race-'));
   const dbPath = join(root, 'relay.db');
   const db = new Database(dbPath);
-  let runtime: RelayRuntime | undefined;
-  t.after(async () => { await runtime?.stop(); db.close(); rmSync(root, { recursive: true, force: true }); });
   const store = new MessageWorkStore(db);
-  const time = Date.now() - 3_600_000;
-  store.resolveLane(lane, conversation, time);
-  store.markLaneConversationReady(lane.laneKey, time);
-  const work = accept(store, 'lost-ack', time);
-  const claim = store.claimReady('previous-process', time, 'intake')!;
-  assert.equal(store.settle(claim, { kind: 'retry', error: 'timed out' }, time), 'retry_wait');
-  const history = [userEvent(work), boundary(work.agentEventId!, 'answer'), reply('answer')];
-  store.setProjectionCursor(conversation, String(history.length), time);
-
-  let posts = 0;
-  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
-    if (init?.method === 'POST') { posts++; return Response.json({ event_id: work.agentEventId, created: false }); }
-    const url = new URL(input);
-    assert.ok(url.pathname.endsWith('/events/search'));
-    const start = Number(url.searchParams.get('page_id'));
-    return Response.json({ items: history.slice(start, start + Number(url.searchParams.get('limit'))), next_page_id: null });
-  });
-  runtime = new RelayRuntime({
+  const runtime = new RelayRuntime({
     platform: lane.platform, serverUrl: 'http://relay.test', logger: pino({ level: 'silent' }),
     dbPath, schedulerDbPath: join(root, 'scheduler.db'), target: { validate() {}, async deliver() { return {}; } },
   });
+  t.after(async () => { await runtime.stop(); db.close(); rmSync(root, { recursive: true, force: true }); });
+  const time = Date.now() - 3_600_000;
+  store.resolveLane(lane, conversation, time);
+  store.markLaneConversationReady(lane.laneKey, time);
+  const work = accept(store, 'lost', time);
+  store.settle(store.claimReady('previous', time, 'intake')!, { kind: 'retry', error: 'timed out' }, time);
+  const history = [userEvent(work)];
+  let posts = 0;
+  let stateBeforeProjection: string | undefined;
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    if (init?.method === 'POST') { posts++; return Response.json({ event_id: work.agentEventId, created: false }); }
+    assert.ok(url.pathname.endsWith('/events/search'));
+    if (url.searchParams.get('sort_order') === 'TIMESTAMP_DESC') {
+      const snapshot = history.slice().reverse();
+      history.push(boundary(work.agentEventId!, 'later-answer'), reply('later-answer'));
+      return Response.json({ items: snapshot, next_page_id: null });
+    }
+    stateBeforeProjection ??= store.getWork(work.id)?.state;
+    const start = Number(url.searchParams.get('page_id'));
+    return Response.json({ items: history.slice(start, start + Number(url.searchParams.get('limit'))), next_page_id: null });
+  });
   await runtime.runOnce();
   assert.equal(posts, 0);
+  assert.equal(stateBeforeProjection, 'failed');
   assert.equal(store.getWork(work.id)?.state, 'done');
   assert.equal(store.getWork(work.id)?.attempts, 1);
 });
@@ -191,10 +242,58 @@ test('receipt verification reads one bounded window per cursor and leaves unprov
   });
   await runtime.runOnce();
   await runtime.runOnce();
-  assert.deepEqual(pages, [101, 201, 201]);
+  assert.deepEqual(pages, [201, 101, 201]);
   assert.equal(store.getWork(work.id)?.state, 'failed');
 });
 
+
+test('failed and short receipt lookups allow healthy intake first and back off independently', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'relay-receipt-backoff-'));
+  const dbPath = join(root, 'relay.db');
+  const db = new Database(dbPath);
+  const runtime = new RelayRuntime({
+    platform: lane.platform, serverUrl: 'http://relay.test', logger: pino({ level: 'silent' }),
+    dbPath, schedulerDbPath: join(root, 'scheduler.db'), target: { validate() {}, async deliver() { return {}; } },
+  });
+  t.after(async () => { await runtime.stop(); db.close(); rmSync(root, { recursive: true, force: true }); });
+  const store = new MessageWorkStore(db);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (const id of ['unavailable', 'short', 'healthy']) {
+    store.resolveLane({ ...lane, laneKey: id }, id, now);
+    store.markLaneConversationReady(id, now);
+    store.acceptIntake(id, { sourceKey: id, agentEventId: id, payload: id }, now);
+    if (id !== 'healthy') {
+      store.settle(store.claimReady('worker', now, 'intake')!, { kind: 'fail', error: 'append failed' }, now);
+      store.setProjectionCursor(id, '150', now);
+    }
+  }
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    if (init?.method === 'POST') {
+      requests.push('healthy intake');
+      return Response.json({ event_id: 'healthy', created: true });
+    }
+    const id = url.pathname.split('/')[3]!;
+    if (url.searchParams.get('page_id') === '50') {
+      requests.push(id);
+      if (id === 'unavailable') return new Response(null, { status: 503 });
+    }
+    return Response.json({ items: [], next_page_id: null });
+  });
+  await runtime.runOnce();
+  assert.equal(requests[0], 'healthy intake');
+  assert.equal(requests.length, 2);
+  await runtime.runOnce();
+  assert.deepEqual(requests.slice(1).sort(), ['short', 'unavailable']);
+  await runtime.runOnce();
+  assert.equal(requests.length, 3);
+  now += 60_000;
+  await runtime.runOnce();
+  await runtime.runOnce();
+  assert.deepEqual(requests.slice(3).sort(), ['short', 'unavailable']);
+});
 
 test('incomplete, malformed or misordered provider evidence cannot settle an intake', () => {
   const user = { id: 'B', kind: 'MessageEvent', source: 'user', llm_message: { role: 'user' } };

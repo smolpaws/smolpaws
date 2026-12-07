@@ -397,16 +397,36 @@ export class MessageWorkStore {
 
   // ---- Settle (fenced) ---------------------------------------------------------------------------
 
-  /** The partial index keeps this per-tick lookup proportional to unresolved attempts. */
-  unconfirmedIntakes(platform: string): UnconfirmedIntake[] {
+  /** The partial index keeps per-tick recovery proportional to failed intake. */
+  failedIntakes(platform: string): UnconfirmedIntake[] {
     return this.db.prepare(`SELECT w.id AS workId, w.agent_event_id AS eventId, l.conversation_id AS conversationId,
-      CAST(c.next_page_id AS INTEGER) AS cursor FROM work AS w INDEXED BY ix_work_intake_receipt
+      CAST(c.next_page_id AS INTEGER) AS cursor FROM work AS w INDEXED BY ix_work_failed_intake_receipt
       JOIN lanes l USING(lane_key)
       JOIN projection_cursors c USING(conversation_id)
       WHERE l.platform=? AND l.conversation_ready=1 AND c.parked_at IS NULL AND CAST(c.next_page_id AS INTEGER)>0
-        AND w.kind='intake' AND w.attempts>0 AND w.state IN ('claimed','ready','retry_wait','failed')
+        AND w.kind='intake' AND w.attempts>0 AND w.state='failed'
         AND w.agent_event_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM intake_commands WHERE work_id=w.id)`)
       .all(platform) as UnconfirmedIntake[];
+  }
+
+  /** Recheck a lease after an asynchronous receipt lookup and before resending. */
+  hasActiveClaim(claim: ClaimedWork, now: Date | number): boolean {
+    return this.db.prepare(`SELECT 1 FROM work WHERE id=? AND state='claimed'
+      AND generation=? AND claim_owner=? AND claim_until>?`).get(claim.row.id, claim.generation, claim.owner, iso(now)) !== undefined;
+  }
+
+  /** Settle a read-only retry check under its lease, preserving the append attempt budget. */
+  settleIntakeReceipt(claim: ClaimedWork, outcome: { state: 'done' } | { state: 'failed' | 'retry_wait'; error: string }, now: number): boolean {
+    const availableAt = outcome.state === 'retry_wait'
+      ? iso(now + Math.max(30_000, this.backoffMs(claim.row.attempts - 1)))
+      : null;
+    const result = this.db.prepare(`UPDATE work SET state=@state, attempts=attempts-1, available_at=COALESCE(@availableAt, available_at),
+      updated_at=@now, last_error=COALESCE(@error, last_error), claim_owner=NULL, claim_until=NULL
+      WHERE id=@id AND kind='intake' AND state='claimed' AND generation=@generation AND claim_owner=@owner AND claim_until>@now
+        AND NOT EXISTS (SELECT 1 FROM intake_commands WHERE work_id=work.id)`)
+      .run({ id: claim.row.id, generation: claim.generation, owner: claim.owner, now: iso(now), state: outcome.state,
+        error: outcome.state === 'done' ? null : outcome.error, availableAt });
+    return result.changes === 1;
   }
 
   /** A completed model step has consumed this lane's exact user event. Fence any outstanding append. */

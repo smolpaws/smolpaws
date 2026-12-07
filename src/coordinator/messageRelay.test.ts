@@ -155,6 +155,61 @@ test('append-response-loss: a retried integration reuses the same event id and i
   assert.equal(agent.appended.size, 1);
 });
 
+test('a temporary receipt outage defers retries without using append attempts', async () => {
+  const c = clock();
+  const { coord, store, agent } = makeCoordinator(c.now);
+  const work = await coord.acceptInbound(lane(), { sourceMessageId: 'lost', content: 'hello' });
+  agent.failNextAppends = 1;
+  assert.equal((await coord.integrateNextIntake('worker')).kind, 'retry');
+  const search = agent.searchEvents.bind(agent);
+  agent.searchEvents = async () => { throw new Error('tail unavailable'); };
+  for (let outage = 0; outage < POLICY.maxAttempts; outage++) {
+    c.advance(60_000);
+    store.reconcile(c.now());
+    assert.equal((await coord.integrateNextIntake('worker')).kind, 'retry');
+    const deferred = store.getWork(work.id)!;
+    assert.equal(deferred.state, 'retry_wait');
+    assert.equal(deferred.attempts, 1);
+    assert.ok(Date.parse(deferred.availableAt) >= c.now() + 30_000);
+    assert.equal(agent.appended.size, 0);
+  }
+  agent.searchEvents = search;
+  c.advance(60_000);
+  store.reconcile(c.now());
+  assert.equal((await coord.integrateNextIntake('worker')).kind, 'integrated');
+  assert.equal(store.getWork(work.id)?.attempts, 2);
+  assert.equal(agent.appended.size, 1);
+});
+
+for (const result of ['empty', 'confirmed', 'unavailable'] as const) {
+  test(`an expired claim cannot take action after a ${result} receipt lookup`, async () => {
+    const c = clock();
+    const { coord, store, agent } = makeCoordinator(c.now);
+    const work = await coord.acceptInbound(lane(), { sourceMessageId: 'lost', content: 'hello' });
+    agent.failNextAppends = 1;
+    await coord.integrateNextIntake('worker');
+    c.advance(2_000);
+    store.reconcile(c.now());
+    agent.searchEvents = async () => {
+      c.advance(POLICY.claimTtlMs);
+      store.reconcile(c.now());
+      assert.ok(store.claimReady('new-owner', c.now(), 'intake'));
+      if (result === 'unavailable') throw new Error('temporary outage');
+      const items = result === 'empty' ? [] : [
+        { id: 'response', kind: 'MessageEvent', source: 'agent', llm_message: { role: 'assistant' } },
+        { id: 'marker', kind: 'ConversationStateUpdateEvent', source: 'environment', key: 'llm_request_boundary',
+          value: { version: 1, input_event_id: work.agentEventId, response_event_ids: ['response'] } },
+        { id: work.agentEventId!, kind: 'MessageEvent', source: 'user', llm_message: { role: 'user' } },
+      ];
+      return { items, nextPageId: null };
+    };
+    assert.equal((await coord.integrateNextIntake('worker')).kind, 'idle');
+    assert.equal(store.getWork(work.id)?.claimOwner, 'new-owner');
+    assert.equal(store.getWork(work.id)?.state, 'claimed');
+    assert.equal(agent.appended.size, 0);
+  });
+}
+
 test('a non-retryable append error fails the intake', async () => {
   const c = clock();
   const { coord, agent } = makeCoordinator(c.now);

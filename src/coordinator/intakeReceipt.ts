@@ -1,5 +1,7 @@
 import type { AgentEvent } from './types.js';
 
+export const INTAKE_RECEIPT_WINDOW = 100;
+
 function messageRole(event: AgentEvent): unknown {
   return (event.llm_message as { role?: unknown } | null)?.role;
 }

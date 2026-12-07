@@ -47,10 +47,20 @@ request boundary names the last input event and its response events. The relay v
 exact user event was in that input prefix and that the named responses followed the boundary.
 This prevents an earlier turn's answer from confirming a message that arrived during that turn.
 
-Before claiming intake, the relay checks the last 100 projected events for attempted, unresolved
-work. It rechecks when the cursor advances or the relay restarts. Confirmed work releases the lane and invalidates
-any outstanding claim. Missing, incomplete or older evidence leaves the retry and operator recovery
-rules in effect. Commands and external sends use their own completion evidence.
+Immediately before resending an ordinary intake, the relay reads the latest 100 events directly
+from the server, including when its local projection cursor is missing or behind. A confirmed
+receipt settles the claim. If the event ID is present but its completed model step is still
+unconfirmed, the relay parks the head as failed and leaves projection and run recovery active.
+The original run may finish immediately after the tail read. A later receipt can release the
+head without another run request. If the ID is absent from the window, the current claim holder
+retries the append with the original ID. A transient lookup failure defers the claim for at
+least 30 seconds and preserves the remaining append attempts.
+
+After intake and delivery, each tick checks at most one failed intake against the last 100
+projected events for its conversation. A full window with no proof is checked again after the
+cursor advances or the bridge restarts. A short page or failed request backs off for 30 seconds.
+Failed intake whose evidence falls outside the window still requires operator recovery.
+Commands and external sends use their own completion evidence.
 
 ## Explicit maintenance commands — 2026-09-18
 
