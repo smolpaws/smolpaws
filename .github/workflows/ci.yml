@@ -149,6 +149,11 @@ jobs:
       - name: Run GitHub ingress tests
         run: npm run github:test
 
+      - name: Run GitHub router end-to-end scenarios (bundled Worker in workerd)
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: npm run test:e2e --prefix apps/github
+
       - name: Start agent-server and verify health
         run: |
           npm run relay-server:start > /tmp/smolpaws-runner.log 2>&1 &

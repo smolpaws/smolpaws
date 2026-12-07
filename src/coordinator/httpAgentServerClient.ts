@@ -15,7 +15,7 @@
  * only `{success:true}` and we fall back to the deterministic id with `created:true`.
  */
 import { CONDENSE_REQUEST_TIMEOUT_MS } from './relayCommands.js';
-import type { AgentEvent, AgentServerClient, LaneDescriptor } from './types.js';
+import type { AgentEvent, AgentServerClient, EventSearchOptions, LaneDescriptor } from './types.js';
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -160,11 +160,13 @@ export class HttpAgentServerClient implements AgentServerClient {
     conversationId: string,
     pageId: string | null,
     limit: number,
+    { kind = this.searchKind, sortOrder }: EventSearchOptions = {},
   ): Promise<{ items: AgentEvent[]; nextPageId: string | null }> {
     const params = new URLSearchParams();
     if (pageId !== null) params.set('page_id', pageId);
     params.set('limit', String(limit));
-    if (this.searchKind) params.set('kind', this.searchKind);
+    if (kind) params.set('kind', kind);
+    if (sortOrder) params.set('sort_order', sortOrder);
     const res = await this.request(
       `${this.baseUrl}/api/conversations/${encodeURIComponent(conversationId)}/events/search?${params}`,
       { method: 'GET', headers: this.headers(false) },
@@ -199,8 +201,8 @@ export class HttpAgentServerClient implements AgentServerClient {
 
   private async raise(op: string, res: Response): Promise<never> {
     const body = await res.text().catch(() => '');
-    // 4xx (except 429) is a permanent contract error; 5xx / 429 / network are retryable.
-    const nonRetryable = res.status >= 400 && res.status < 500 && res.status !== 429;
+    const timedOutSearch = op === 'searchEvents' && res.status === 408;
+    const nonRetryable = res.status >= 400 && res.status < 500 && res.status !== 429 && !timedOutSearch;
     throw new HttpAgentServerError(`${op} failed: ${res.status}`, res.status, body, nonRetryable);
   }
 }

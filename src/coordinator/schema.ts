@@ -74,6 +74,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_work_kind_source ON work (kind, source_key)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_work_lane_seq ON work (lane_key, kind, sequence);
 CREATE INDEX IF NOT EXISTS ix_work_claim ON work (state, available_at);
 CREATE INDEX IF NOT EXISTS ix_work_lane ON work (lane_key, kind, sequence);
+CREATE INDEX IF NOT EXISTS ix_work_failed_intake_receipt ON work (lane_key, agent_event_id)
+  WHERE kind='intake' AND attempts>0 AND state='failed';
 `;
 
 export function applySchema(db: Database.Database): void {

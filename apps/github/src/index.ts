@@ -4,8 +4,9 @@ import type {
   SmolpawsQueueMessage,
 } from "../../../src/shared/github.js";
 import { dispatchToAgentServer } from "./agentServerClient.js";
+import { createRouter, routerConfigured, routerOwnsMention, type RouterEnv } from "./managedAgents/index.js";
 
-interface Env {
+interface Env extends RouterEnv {
   // GitHub App (webhook-installed repos)
   GITHUB_WEBHOOK_SECRET: string;
 
@@ -14,6 +15,10 @@ interface Env {
 
   ALLOWED_ACTORS?: string;
   ALLOWED_OWNERS?: string;
+  // Mention router only (D1 ledger + R2 run logs); unbound = router off. Ordinary mention
+  // dedupe always stays on the Cache API, whether or not these are bound.
+  DB?: D1Database;
+  RUN_LOGS?: R2Bucket;
   ALLOWED_REPOS?: string;
   SMOLPAWS_QUEUE: Queue<SmolpawsQueueMessage>;
 
@@ -75,6 +80,11 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       return new Response("ok", { status: 200 });
+    }
+
+    if (routerConfigured(env)) {
+      const routed = await createRouter(env).fetch(request);
+      if (routed) return routed;
     }
 
     if (request.method !== "POST" || url.pathname !== "/webhooks/github") {
@@ -143,6 +153,18 @@ export default {
       return new Response("Missing repository context", { status: 400 });
     }
 
+    // A router command that notification intake will take must not also reach the relay.
+    // Anything intake does not own (router unbound or off, repo not allowlisted, created
+    // before activation) keeps the ordinary mention behavior.
+    const webhookItem = payload as GithubEventPayload & WebhookItemFields;
+    if (routerOwnsMention(env, {
+      body: commentBody,
+      repoId: webhookItem.repository?.id,
+      createdAt: payload.comment ? webhookItem.comment?.created_at : webhookItem.issue?.created_at,
+    })) {
+      return new Response("Ignored router command", { status: 200 });
+    }
+
     const mentionIdentity = githubMentionIdentity(payload, event);
     if (mentionIdentity && await wasGithubMentionEnqueued(mentionIdentity)) {
       return new Response("Ignored duplicate", { status: 200 });
@@ -168,7 +190,7 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
-    ctx.waitUntil(pollGithubNotifications(env));
+    ctx.waitUntil(runScheduled(env, _controller.scheduledTime));
   },
 
 
@@ -327,6 +349,13 @@ async function processQueueMessage(
   }
 }
 
+/** Webhook fields GitHub sends that the shared queue payload type does not carry. */
+type WebhookItemFields = {
+  repository?: { id?: number };
+  comment?: { created_at?: string };
+  issue?: { created_at?: string };
+};
+
 type GithubNotification = {
   id?: string;
   reason?: string;
@@ -340,6 +369,7 @@ type GithubNotification = {
     title?: string;
   };
   repository?: {
+    id?: number;
     full_name?: string;
     owner?: { login?: string };
   };
@@ -363,6 +393,7 @@ type GithubMentionIssue = {
   url?: string;
   repository_url?: string;
   pull_request?: unknown;
+  created_at?: string;
 };
 
 type GithubPullRequestReview = {
@@ -383,6 +414,8 @@ type NotificationMention = {
   pullRequestNumber?: number;
   repoFullName: string;
   ownerLogin: string;
+  /** When the mentioning item was created; compared with the router activation time. */
+  createdAt?: string;
 };
 
 type NotificationMentionCandidate = NotificationMention & {
@@ -443,6 +476,7 @@ function buildCommentMentionCandidate(options: {
   repoFullName?: string;
   ownerLogin?: string;
   timestamp?: string;
+  createdAt?: string;
   source: string;
 }): NotificationMentionCandidate | null {
   if (!containsMention(options.body)) {
@@ -471,6 +505,7 @@ function buildCommentMentionCandidate(options: {
     repoFullName: options.repoFullName,
     ownerLogin: options.ownerLogin,
     ...(options.timestamp ? { timestamp: options.timestamp } : {}),
+    ...(options.createdAt ? { createdAt: options.createdAt } : {}),
     source: options.source,
   };
 }
@@ -492,6 +527,7 @@ function buildIssueBodyMentionCandidate(options: {
     pullRequestNumber: options.pullRequestNumber,
     repoFullName: options.repoFullName,
     ownerLogin: options.ownerLogin,
+    createdAt: options.issue.created_at,
     source: options.source,
   });
 }
@@ -634,6 +670,7 @@ async function fetchNotificationMentionWithoutLatestComment(
       repoFullName,
       ownerLogin,
       timestamp: comment.updated_at ?? comment.created_at,
+      createdAt: comment.created_at,
       source: "issue_comment",
     });
     if (candidate) {
@@ -660,6 +697,7 @@ async function fetchNotificationMentionWithoutLatestComment(
         repoFullName,
         ownerLogin,
         timestamp: comment.updated_at ?? comment.created_at,
+        createdAt: comment.created_at,
         source: "pull_request_review_comment",
       });
       if (candidate) {
@@ -685,6 +723,7 @@ async function fetchNotificationMentionWithoutLatestComment(
         repoFullName,
         ownerLogin,
         timestamp: review.submitted_at,
+        createdAt: review.submitted_at,
         source: "pull_request_review",
       });
       if (candidate) {
@@ -769,6 +808,7 @@ async function fetchNotificationMention(
         event === "pull_request_review_comment" ? issueNumber : undefined,
       repoFullName,
       ownerLogin,
+      createdAt: comment.created_at,
     };
   }
 
@@ -817,6 +857,8 @@ async function getGithubMentionDedupeCache(): Promise<Cache> {
   return caches.open(GITHUB_MENTION_DEDUPE_CACHE);
 }
 
+// Ordinary mention dedupe lives in the Cache API only. Binding the router's D1 database
+// does not change it; the router keeps its own receipts in its ledger.
 async function wasGithubMentionEnqueued(identity: string): Promise<boolean> {
   const cache = await getGithubMentionDedupeCache();
   const cached = await cache.match(githubMentionDedupeKey(identity));
@@ -983,6 +1025,22 @@ async function handleNotification(
     return;
   }
 
+  // A router command that notification intake takes (also when it rejects the author) must
+  // not also reach the relay. Anything intake does not own (router unbound or off, repo not
+  // allowlisted, created before activation) keeps the ordinary mention behavior.
+  if (routerOwnsMention(env, {
+    body: mention.body,
+    repoId: notification.repository?.id,
+    createdAt: mention.createdAt,
+  })) {
+    logNotificationDecision("read.router_command", {
+      ...buildNotificationLogContext(notification),
+      dedupe_identity: dedupeIdentity,
+    });
+    await markNotificationThreadRead(threadId, token);
+    return;
+  }
+
   const payload: GithubEventPayload = {
     action: mention.event === "issues" ? "opened" : "created",
     sender: { login: mention.senderLogin, id: mention.senderId },
@@ -1100,4 +1158,30 @@ function bufferToHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer))
     .map((value) => value.toString(16).padStart(2, "0"))
     .join("");
+}
+
+
+// ---------------------------------------------------------------- cron
+
+/** Minute cron: router intake, then ordinary mentions, then advance router rows. */
+async function runScheduled(env: Env, scheduledTime: number): Promise<void> {
+  if (routerConfigured(env)) {
+    const router = createRouter(env);
+    try {
+      const intake = await router.intake();
+      if (intake) console.log("router.intake", { accepted: intake.accepted.length, rejected: intake.rejected.length, errors: intake.errors.length });
+    } catch (error) {
+      console.error("router.intake_failed", error);
+    }
+    await pollGithubNotifications(env);
+    try {
+      const summary = await router.tick();
+      console.log("router.tick", { claimed: summary.claimed, transitions: summary.transitions, errors: summary.errors });
+      if (new Date(scheduledTime).getUTCMinutes() === 0) await router.purge();
+    } catch (error) {
+      console.error("router.tick_failed", error);
+    }
+    return;
+  }
+  await pollGithubNotifications(env);
 }

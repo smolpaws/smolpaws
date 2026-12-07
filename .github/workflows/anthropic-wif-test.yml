@@ -1,0 +1,71 @@
+# Checks keyless Claude API access from this repository: GitHub's OIDC token is exchanged
+# for a short-lived Anthropic token under the smolpaws federation rule below. These ids are
+# identifiers, not credentials: the OIDC token, which only this repository's main can mint,
+# is what proves identity. Engel dispatches it on main.
+name: Anthropic WIF test
+on: workflow_dispatch
+permissions: {}
+jobs:
+  call-claude:
+    if: github.repository_id == '1134639267' && github.actor_id == '6080905' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      id-token: write
+    steps:
+      - name: Exchange GitHub identity and send one test message
+        env:
+          WIF_CONFIG: '{"federation_rule_id":"fdrl_016yRf7avw7biwoPJ9436Hef","organization_id":"72aa64c3-068e-441f-a699-3e88ec7180ad","service_account_id":"svac_01LW62UHi6uxnmMPnKyKD4rn","workspace_id":"wrkspc_01LiysFenmLyCMvcczv15xuW"}'
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.error, urllib.parse, urllib.request
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect())
+          def request(stage, url, auth=None, body=None, extra=None):
+              headers = dict(extra or {})
+              if auth:
+                  headers["authorization"] = "Bearer " + auth
+              if body is not None:
+                  headers["content-type"] = "application/json"
+              req = urllib.request.Request(url, headers=headers,
+                  data=json.dumps(body).encode() if body is not None else None)
+              try:
+                  with opener.open(req, timeout=30) as resp:
+                      return json.load(resp)
+              except urllib.error.HTTPError as error:
+                  rid = error.headers.get("request-id", "")
+                  print(f"{stage} failed: HTTP {error.code}" + (f" (request ID {rid})" if rid else ""))
+                  sys.exit(1)
+              except (OSError, ValueError):
+                  sys.exit(f"{stage} failed: unexpected network or response error")
+
+          try:
+              config = json.loads(os.environ["WIF_CONFIG"])
+              fields = {k: config[k] for k in (
+                  "federation_rule_id", "organization_id", "service_account_id", "workspace_id")}
+              assert all(isinstance(v, str) and v for v in fields.values())
+          except (AssertionError, KeyError, TypeError, ValueError):
+              sys.exit("WIF_CONFIG in the workflow is incomplete")
+
+          oidc = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          url = oidc + ("&" if "?" in oidc else "?") + urllib.parse.urlencode(
+              {"audience": "https://api.anthropic.com"})
+          jwt = request("GitHub OIDC request", url, os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"])["value"]
+          exchange = request("Anthropic token exchange", "https://api.anthropic.com/v1/oauth/token",
+              body={**fields, "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": jwt})
+          token = exchange.get("access_token")
+          if not token:
+              sys.exit("Anthropic did not return an access token")
+          print("Anthropic token exchange passed")
+          message = request("Claude Messages API", "https://api.anthropic.com/v1/messages", token,
+              body={"model": "claude-sonnet-5-5", "max_tokens": 32,
+                    "messages": [{"role": "user", "content": "Reply with exactly WIF_OK."}]},
+              extra={"anthropic-version": "2026-10-21"})
+          if not any(block.get("text", "").strip() == "WIF_OK" for block in message.get("content", [])):
+              sys.exit("Claude returned a response, but the expected marker was missing")
+          print("Claude Messages API passed")
+          PY

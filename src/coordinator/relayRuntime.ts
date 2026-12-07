@@ -23,6 +23,7 @@ import type { Logger } from 'pino';
 import { DeliveryDispatcher, DeliveryTargetRegistry, type DeliveryTarget } from './deliveryDispatcher.js';
 import { HttpAgentServerClient } from './httpAgentServerClient.js';
 import { deterministicConversationId } from './ids.js';
+import { hasProcessedIntake, INTAKE_RECEIPT_WINDOW } from './intakeReceipt.js';
 import { MessageRelay, bridgeResponseExtractor } from './messageRelay.js';
 import { OutboundRelay } from './outboundRelay.js';
 import { MessageWorkStore } from './store.js';
@@ -77,6 +78,7 @@ export class RelayRuntime {
   private readonly tickMs: number;
   private readonly intakeWorker: string;
   private readonly deliveryWorker: string;
+  private readonly checkedIntakeCursors = new Map<string, { cursor: number; checkedAt: number; retryAt: number }>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private activeTick: Promise<void> | null = null;
   private closed = false;
@@ -255,6 +257,7 @@ export class RelayRuntime {
         } else if (status === 'idle') await this.agent.resume(pending.conversationId);
       } catch (error) { this.logger.warn({ err: errorMessage(error), conversationId: pending.conversationId }, 'Run recovery will retry'); }
     }
+    await this.reconcileFailedIntake();
     const reconcileActivity =
       reconcile.expiredToReady + reconcile.expiredToDeliveryUnknown + reconcile.retryWaitToReady;
     if (
@@ -268,6 +271,43 @@ export class RelayRuntime {
         'Message Relay tick',
       );
     }
+  }
+
+  private async reconcileFailedIntake(): Promise<void> {
+    const failed = this.store.failedIntakes(this.platform);
+    const failedIds = new Set(failed.map(intake => intake.workId));
+    for (const id of this.checkedIntakeCursors.keys()) {
+      if (!failedIds.has(id)) this.checkedIntakeCursors.delete(id);
+    }
+
+    // One historical read per tick, after healthy intake and delivery. Prefer unexamined lanes.
+    const now = Date.now();
+    let next: (typeof failed)[number] | undefined;
+    let oldestCheck = Infinity;
+    for (const intake of failed) {
+      const previous = this.checkedIntakeCursors.get(intake.workId);
+      if (previous?.cursor === intake.cursor && now < previous.retryAt) continue;
+      const checkedAt = previous?.checkedAt ?? -Infinity;
+      if (checkedAt < oldestCheck) {
+        oldestCheck = checkedAt;
+        next = intake;
+      }
+    }
+    if (!next) return;
+    const start = Math.max(0, next.cursor - INTAKE_RECEIPT_WINDOW);
+    const limit = next.cursor - start;
+    let complete = false;
+    try {
+      const page = await this.agent.searchEvents(next.conversationId, String(start), limit, { kind: null });
+      if (hasProcessedIntake(page.items, next.eventId)) {
+        this.store.acknowledgeProcessedIntake(next.conversationId, next.eventId, Date.now());
+      }
+      complete = page.items.length === limit;
+    } catch (error) {
+      this.logger.warn({ err: errorMessage(error) }, 'Could not verify intake against the projected event log');
+    }
+    const checkedAt = Date.now();
+    this.checkedIntakeCursors.set(next.workId, { cursor: next.cursor, checkedAt, retryAt: complete ? Infinity : checkedAt + 30_000 });
   }
 
   private listConversationIds(): readonly string[] {

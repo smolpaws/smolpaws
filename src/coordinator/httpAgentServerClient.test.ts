@@ -79,6 +79,17 @@ test('searchEvents builds page_id/limit/kind and parses items + next_page_id', a
   assert.equal(page.nextPageId, '2');
 });
 
+test('a live receipt search requests the latest events across every kind', async () => {
+  const { fetchLike, calls } = stubFetch(() => json({ items: [], next_page_id: null }));
+  const client = new HttpAgentServerClient({ baseUrl: 'http://h', fetch: fetchLike, searchKind: 'ActionEvent' });
+  await client.searchEvents('conv-1', null, 100, { sortOrder: 'TIMESTAMP_DESC', kind: null });
+  const params = new URL(calls[0].url).searchParams;
+  assert.equal(params.has('page_id'), false);
+  assert.equal(params.has('kind'), false);
+  assert.equal(params.get('sort_order'), 'TIMESTAMP_DESC');
+  assert.equal(params.get('limit'), '100');
+});
+
 test('4xx is a non-retryable error; 5xx is retryable', async () => {
   const bad = stubFetch(() => json({ detail: 'bad request' }, 400));
   const c1 = new HttpAgentServerClient({ baseUrl: 'http://h', fetch: bad.fetchLike });
