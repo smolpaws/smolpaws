@@ -248,15 +248,16 @@ export class MessageRelay {
       return { kind: 'integrated', workId: row.id, eventCreated: result.created };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (this.isRetryable(error)) {
-        const state = this.store.settle(claim, { kind: 'retry', error: message }, this.now());
-        return state === 'failed' || state === 'done'
-          ? { kind: 'failed', workId: row.id, error: message }
-          : { kind: 'retry', workId: row.id, error: message };
-      }
-      if (this.store.getCommand(row.id)?.status === 'pending') {
+      const retry = this.isRetryable(error);
+      if (!retry && this.store.getCommand(row.id)?.status === 'pending') {
         this.store.finishCommand(claim, 'rejected', this.now());
-      } else this.store.settle(claim, { kind: 'fail', error: message }, this.now());
+        return { kind: 'failed', workId: row.id, error: message };
+      }
+      const state = this.store.settle(claim, { kind: retry ? 'retry' : 'fail', error: message }, this.now());
+      if (state === null && this.store.getCommand(row.id) === null && this.store.getWork(row.id)?.state === 'done') {
+        return { kind: 'integrated', workId: row.id, eventCreated: false };
+      }
+      if (retry && state !== 'failed' && state !== 'done') return { kind: 'retry', workId: row.id, error: message };
       return { kind: 'failed', workId: row.id, error: message };
     }
   }

@@ -108,6 +108,13 @@ function mapLane(raw: RawLaneRow): LaneRow {
   };
 }
 
+interface UnconfirmedIntake {
+  workId: string;
+  eventId: string;
+  conversationId: string;
+  cursor: number;
+}
+
 export class MessageWorkStore {
   private readonly db: Database.Database;
   private readonly policy: RetryPolicy;
@@ -389,6 +396,28 @@ export class MessageWorkStore {
   }
 
   // ---- Settle (fenced) ---------------------------------------------------------------------------
+
+  /** The partial index keeps this per-tick lookup proportional to unresolved attempts. */
+  unconfirmedIntakes(platform: string): UnconfirmedIntake[] {
+    return this.db.prepare(`SELECT w.id AS workId, w.agent_event_id AS eventId, l.conversation_id AS conversationId,
+      CAST(c.next_page_id AS INTEGER) AS cursor FROM work AS w INDEXED BY ix_work_intake_receipt
+      JOIN lanes l USING(lane_key)
+      JOIN projection_cursors c USING(conversation_id)
+      WHERE l.platform=? AND l.conversation_ready=1 AND c.parked_at IS NULL AND CAST(c.next_page_id AS INTEGER)>0
+        AND w.kind='intake' AND w.attempts>0 AND w.state IN ('claimed','ready','retry_wait','failed')
+        AND w.agent_event_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM intake_commands WHERE work_id=w.id)`)
+      .all(platform) as UnconfirmedIntake[];
+  }
+
+  /** A completed model step has consumed this lane's exact user event. Fence any outstanding append. */
+  acknowledgeProcessedIntake(conversationId: string, eventId: string, now: Date | number): void {
+    this.db.prepare(`UPDATE work SET state='done', generation=generation+1, claim_owner=NULL,
+      claim_until=NULL, updated_at=?
+      WHERE lane_key=(SELECT lane_key FROM lanes WHERE conversation_id=?) AND agent_event_id=?
+        AND kind='intake' AND attempts>0 AND state IN ('claimed','ready','retry_wait','failed')
+        AND NOT EXISTS (SELECT 1 FROM intake_commands WHERE work_id=work.id)`)
+      .run(iso(now), conversationId, eventId);
+  }
 
   /**
    * Settle a claimed item. Guarded by (state='claimed' AND generation=claim.generation) so a stale worker

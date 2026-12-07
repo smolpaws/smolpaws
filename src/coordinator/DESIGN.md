@@ -41,7 +41,16 @@ bridge input
   -> settle done/retry/failed
 ```
 
-If the append succeeds but the response is lost, retrying the same deterministic `event_id` is safe: agent-server returns the existing event instead of creating another user turn.
+When an append response is lost, retrying uses the same deterministic event ID. The relay can
+also confirm a lost acknowledgement from a completed SDK model step. The conversation's durable
+request boundary names the last input event and its response events. The relay verifies that the
+exact user event was in that input prefix and that the named responses followed the boundary.
+This prevents an earlier turn's answer from confirming a message that arrived during that turn.
+
+Before claiming intake, the relay checks the last 100 projected events for attempted, unresolved
+work. It rechecks when the cursor advances or the relay restarts. Confirmed work releases the lane and invalidates
+any outstanding claim. Missing, incomplete or older evidence leaves the retry and operator recovery
+rules in effect. Commands and external sends use their own completion evidence.
 
 ## Explicit maintenance commands — 2026-09-18
 

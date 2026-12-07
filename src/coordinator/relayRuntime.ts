@@ -23,6 +23,7 @@ import type { Logger } from 'pino';
 import { DeliveryDispatcher, DeliveryTargetRegistry, type DeliveryTarget } from './deliveryDispatcher.js';
 import { HttpAgentServerClient } from './httpAgentServerClient.js';
 import { deterministicConversationId } from './ids.js';
+import { hasProcessedIntake } from './intakeReceipt.js';
 import { MessageRelay, bridgeResponseExtractor } from './messageRelay.js';
 import { OutboundRelay } from './outboundRelay.js';
 import { MessageWorkStore } from './store.js';
@@ -77,6 +78,7 @@ export class RelayRuntime {
   private readonly tickMs: number;
   private readonly intakeWorker: string;
   private readonly deliveryWorker: string;
+  private checkedIntakeCursors = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private activeTick: Promise<void> | null = null;
   private closed = false;
@@ -206,6 +208,7 @@ export class RelayRuntime {
 
   private async tick(): Promise<void> {
     const reconcile = this.store.reconcile(Date.now());
+    await this.reconcileIntakeReceipts();
     for (const run of this.scheduler.due(this.platform)) {
       const registration = JSON.parse(run.lane_json) as ScheduledLane;
       // Only the process owning this relay store may submit its scheduled occurrences.
@@ -268,6 +271,30 @@ export class RelayRuntime {
         'Message Relay tick',
       );
     }
+  }
+
+  private async reconcileIntakeReceipts(): Promise<void> {
+    const checked = new Map<string, number>();
+    for (const intake of this.store.unconfirmedIntakes(this.platform)) {
+      if (this.checkedIntakeCursors.get(intake.workId) === intake.cursor) {
+        checked.set(intake.workId, intake.cursor);
+        continue;
+      }
+      try {
+        // Scan one already-projected window. This also handles a restart after the cursor advanced.
+        const start = Math.max(0, intake.cursor - 100);
+        const limit = intake.cursor - start;
+        const page = await this.agent.searchEvents(intake.conversationId, String(start), limit);
+        if (hasProcessedIntake(page.items, intake.eventId)) {
+          this.store.acknowledgeProcessedIntake(intake.conversationId, intake.eventId, Date.now());
+        } else if (page.items.length === limit) {
+          checked.set(intake.workId, intake.cursor);
+        }
+      } catch (error) {
+        this.logger.warn({ err: errorMessage(error) }, 'Could not verify intake against the projected event log');
+      }
+    }
+    this.checkedIntakeCursors = checked;
   }
 
   private listConversationIds(): readonly string[] {
