@@ -11,6 +11,7 @@
 import { CONDENSE_REQUEST_TIMEOUT_MS, commandRejectionReason, type CommandResult, type CommandRejectionReason } from './relayCommands.js';
 import type { ClaimedWork } from './types.js';
 import { deterministicConversationId, deterministicEventId } from './ids.js';
+import { hasProcessedIntake, INTAKE_RECEIPT_WINDOW } from './intakeReceipt.js';
 import type { MessageWorkStore } from './store.js';
 import {
   type AgentEvent,
@@ -238,6 +239,11 @@ export class MessageRelay {
         }
         return { kind: 'command_started', workId: row.id };
       }
+      if (row.attempts > 1 && row.agentEventId !== null) {
+        const outcome = await this.checkIntakeRetry(claim, lane.conversationId, row.agentEventId);
+        if (outcome) return outcome;
+        if (!this.store.hasActiveClaim(claim, this.now())) return { kind: 'idle' };
+      }
       const result = await this.agent.appendEvent(lane.conversationId, {
         eventId: row.agentEventId ?? '',
         role: 'user',
@@ -248,17 +254,45 @@ export class MessageRelay {
       return { kind: 'integrated', workId: row.id, eventCreated: result.created };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (this.isRetryable(error)) {
-        const state = this.store.settle(claim, { kind: 'retry', error: message }, this.now());
-        return state === 'failed' || state === 'done'
-          ? { kind: 'failed', workId: row.id, error: message }
-          : { kind: 'retry', workId: row.id, error: message };
-      }
-      if (this.store.getCommand(row.id)?.status === 'pending') {
+      const retry = this.isRetryable(error);
+      if (!retry && this.store.getCommand(row.id)?.status === 'pending') {
         this.store.finishCommand(claim, 'rejected', this.now());
-      } else this.store.settle(claim, { kind: 'fail', error: message }, this.now());
+        return { kind: 'failed', workId: row.id, error: message };
+      }
+      const state = this.store.settle(claim, { kind: retry ? 'retry' : 'fail', error: message }, this.now());
+      if (state === null && this.store.getCommand(row.id) === null && this.store.getWork(row.id)?.state === 'done') {
+        return { kind: 'integrated', workId: row.id, eventCreated: false };
+      }
+      if (retry && state !== 'failed' && state !== 'done') return { kind: 'retry', workId: row.id, error: message };
       return { kind: 'failed', workId: row.id, error: message };
     }
+  }
+
+  private async checkIntakeRetry(claim: ClaimedWork, conversationId: string, eventId: string): Promise<IntegrationOutcome | null> {
+    // The server can finish a run before the bridge projects even its first event.
+    let items: AgentEvent[];
+    try {
+      ({ items } = await this.agent.searchEvents(conversationId, null, INTAKE_RECEIPT_WINDOW, {
+        sortOrder: 'TIMESTAMP_DESC', kind: null,
+      }));
+    } catch (error) {
+      if (!this.isRetryable(error)) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!this.store.settleIntakeReceipt(claim, { state: 'retry_wait', error: message }, this.now())) return { kind: 'idle' };
+      return { kind: 'retry', workId: claim.row.id, error: message };
+    }
+    if (hasProcessedIntake(items.slice().reverse(), eventId)) {
+      if (!this.store.settleIntakeReceipt(claim, { state: 'done' }, this.now())) return { kind: 'idle' };
+      return { kind: 'integrated', workId: claim.row.id, eventCreated: false };
+    }
+    if (items.some(event => event.id === eventId)) {
+      // The original run can finish immediately after this snapshot. Sending run=true again
+      // could start a second run. Keep this head in failed-intake recovery until there is proof.
+      const error = 'Intake event already persisted. Awaiting a completed model step or operator reconciliation.';
+      if (!this.store.settleIntakeReceipt(claim, { state: 'failed', error }, this.now())) return { kind: 'idle' };
+      return { kind: 'failed', workId: claim.row.id, error };
+    }
+    return null;
   }
 
   /** Stop waits for bounded maintenance operations before closing the shared SQLite connection. */

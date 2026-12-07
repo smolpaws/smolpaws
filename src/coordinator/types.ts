@@ -151,6 +151,12 @@ export const DEFAULT_RETRY_POLICY: RetryPolicy = {
   claimTtlMs: 60_000,
 };
 
+export interface EventSearchOptions {
+  sortOrder?: 'TIMESTAMP' | 'TIMESTAMP_DESC';
+  /** Set to null to include every kind even when the projector has a default filter. */
+  kind?: string | null;
+}
+
 /**
  * The narrow agent-server surface the coordinator depends on. Faked in store tests; backed by the real
  * REST client in production. Kept upstream-shaped: append + run + event search + explicit maintenance.
@@ -176,6 +182,7 @@ export interface AgentServerClient {
     conversationId: string,
     pageId: string | null,
     limit: number,
+    options?: EventSearchOptions,
   ): Promise<{ items: AgentEvent[]; nextPageId: string | null }>;
 }
 
