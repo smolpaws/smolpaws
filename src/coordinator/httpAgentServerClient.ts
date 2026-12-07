@@ -201,8 +201,8 @@ export class HttpAgentServerClient implements AgentServerClient {
 
   private async raise(op: string, res: Response): Promise<never> {
     const body = await res.text().catch(() => '');
-    // 4xx (except 429) is a permanent contract error; 5xx / 429 / network are retryable.
-    const nonRetryable = res.status >= 400 && res.status < 500 && res.status !== 429;
+    const timedOutSearch = op === 'searchEvents' && res.status === 408;
+    const nonRetryable = res.status >= 400 && res.status < 500 && res.status !== 429 && !timedOutSearch;
     throw new HttpAgentServerError(`${op} failed: ${res.status}`, res.status, body, nonRetryable);
   }
 }

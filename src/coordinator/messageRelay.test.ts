@@ -12,6 +12,7 @@ import path from 'node:path';
 import test from 'node:test';
 import Database from 'better-sqlite3';
 import { MessageRelay, bridgeResponseExtractor, sendMessageExtractor, terminalResponseExtractor } from './messageRelay.js';
+import { HttpAgentServerClient } from './httpAgentServerClient.js';
 import { deterministicEventId } from './ids.js';
 import { MessageWorkStore } from './store.js';
 import { TaskScheduler, type ScheduledLane, type ScheduledTask } from './taskScheduler.js';
@@ -162,8 +163,14 @@ test('a temporary receipt outage defers retries without using append attempts', 
   agent.failNextAppends = 1;
   assert.equal((await coord.integrateNextIntake('worker')).kind, 'retry');
   const search = agent.searchEvents.bind(agent);
-  agent.searchEvents = async () => { throw new Error('tail unavailable'); };
+  let status = 408;
+  const unavailable = new HttpAgentServerClient({
+    baseUrl: 'http://receipt.test',
+    fetch: async () => new Response(null, { status }),
+  });
+  agent.searchEvents = unavailable.searchEvents.bind(unavailable);
   for (let outage = 0; outage < POLICY.maxAttempts; outage++) {
+    status = outage === 0 ? 408 : 503;
     c.advance(60_000);
     store.reconcile(c.now());
     assert.equal((await coord.integrateNextIntake('worker')).kind, 'retry');
