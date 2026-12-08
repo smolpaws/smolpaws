@@ -40,7 +40,7 @@ class EventIndexFileStore extends LocalFileStore {
 export function createLocalSearchEventLog(root: string, dir: string): { log: EventLog; refreshSearchIndex: () => void } {
   const store = new EventIndexFileStore(root);
   const directory = store.getFullPath(dir);
-  const log = new EventLog(store, dir);
+  const log = new EventLog(store, dir, { cacheImmutableEvents: true });
   let indexedStamp: string | undefined;
   function refreshSearchIndex(): void {
     // Sample before refresh so an append racing the scan is picked up on the next search.

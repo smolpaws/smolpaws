@@ -13380,11 +13380,13 @@ var EventLog = class {
   idToIndex = /* @__PURE__ */ new Map();
   indexToId = /* @__PURE__ */ new Map();
   eventCache = /* @__PURE__ */ new Map();
+  cacheImmutableEvents;
   lengthValue;
-  constructor(fs, dirPath = EVENTS_DIR) {
+  constructor(fs, dirPath = EVENTS_DIR, options = {}) {
     this.fs = fs;
     this.dir = normalizeStoreDir(dirPath);
     this.lockPath = joinStorePath(this.dir, LOCK_FILE_NAME);
+    this.cacheImmutableEvents = options.cacheImmutableEvents ?? false;
     this.lengthValue = this.scanAndBuildIndex();
   }
   get length() {
@@ -13443,7 +13445,7 @@ var EventLog = class {
     return [...this];
   }
   refresh() {
-    this.syncFromDisk(this.countEventsOnDisk());
+    this.syncFromDisk();
   }
   append(event) {
     this.appendMultiple([event]);
@@ -13490,7 +13492,7 @@ var EventLog = class {
       return 0;
     }
   }
-  syncFromDisk(_diskLength) {
+  syncFromDisk() {
     const existingIndexToId = new Map(this.indexToId);
     this.scanAndBuildIndex();
     for (const [index, eventId] of existingIndexToId) {
@@ -13507,7 +13509,7 @@ var EventLog = class {
     if (!this.markerMatchesLength()) {
       const diskLength = this.countEventsOnDisk();
       if (diskLength > this.lengthValue) {
-        this.syncFromDisk(diskLength);
+        this.syncFromDisk();
       }
     }
     const batchIds = /* @__PURE__ */ new Map();
@@ -13530,7 +13532,7 @@ var EventLog = class {
       this.fs.write(this.path(index, event.id), serializeEvent(event));
       this.indexToId.set(index, event.id);
       this.idToIndex.set(event.id, index);
-      this.eventCache.set(index, event);
+      if (!this.cacheImmutableEvents) this.eventCache.set(index, event);
       this.lengthValue += 1;
       this.advanceLengthMarker(index);
     }
@@ -13575,9 +13577,15 @@ var EventLog = class {
       }
       byIndex.set(Number(idx), eventId);
     }
+    if (this.cacheImmutableEvents) {
+      for (const index of this.eventCache.keys()) {
+        if (byIndex.get(index) !== this.indexToId.get(index)) this.eventCache.delete(index);
+      }
+    } else {
+      this.eventCache.clear();
+    }
     this.idToIndex.clear();
     this.indexToId.clear();
-    this.eventCache.clear();
     let length = 0;
     while (byIndex.has(length)) {
       length += 1;
