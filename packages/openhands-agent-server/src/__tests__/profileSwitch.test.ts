@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { InMemorySecretStore, ToolDefinition, llmProfileSchema, messageSchema, type LLMClient, type Message } from '@smolpaws/openhands-agent';
+import { AGENT_SETTINGS_SCHEMA_VERSION, Agent, InMemorySecretStore, TestLLM, ToolDefinition, llmProfileSchema, messageSchema, type LLMClient, type Message } from '@smolpaws/openhands-agent';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { createAgentServerApp, type AgentServerApp, type AgentServerAppOptions } from '../app.js';
@@ -70,6 +70,81 @@ async function settled(server: AgentServerApp, id: string, status = 'finished') 
   // close the publication/save window too, so the next explicit message is a distinct run.
   await (await server.conversationService.getEventService(id))!.whenIdle();
 }
+
+// Python v1.56 moved retired settings to disk-only migrations. Older server releases
+// persisted native settings in agent or agent_settings, with and without a launch snapshot.
+test.each([
+  { name: 'unversioned agent', field: 'agent', settings: { enable_sub_agents: false }, expectedTools: null },
+  { name: 'null-version agent_settings', field: 'agent_settings', settings: { schema_version: null, enable_sub_agents: false }, expectedTools: null },
+  { name: 'version 8 empty tools', field: 'agent', settings: { schema_version: 8, enable_sub_agents: true }, expectedTools: [] },
+  { name: 'current empty tools', field: 'agent', settings: { schema_version: AGENT_SETTINGS_SCHEMA_VERSION }, expectedTools: [] },
+])('restores $name and resumes the same history with the saved profile', async ({ field, settings, expectedTools }) => {
+  const f = await fixture();
+  await send(f.server, f.id, 'before restart');
+  await settled(f.server, f.id);
+  await f.server.app.close();
+  const saved = await metadata(f);
+  delete saved.request.agent;
+  if (field === 'agent_settings') {
+    delete saved.request.resolved_launch;
+    delete saved.request.llm_profile_snapshot;
+  }
+  saved.request[field] = { llm_profile_ref: 'a', tools: [], condenser: { enabled: false }, ...settings };
+  await writeFile(path.join(f.root, 'conversations', f.id, 'meta.json'), JSON.stringify(saved));
+
+  const server = await createAgentServerApp(f.options);
+  servers.push(server);
+  const loaded = await server.app.inject(`/api/conversations/${f.id}`);
+  expect(loaded.statusCode).toBe(200);
+  await send(server, f.id, 'after restart');
+  await (await server.conversationService.getEventService(f.id))!.whenIdle();
+  expect(f.observed.map(call => call.profile)).toEqual(['a', 'a']);
+  expect((await server.app.inject(`/api/conversations/${f.id}`)).json().execution_status).toBe('finished');
+  expect(loaded.json().agent).toMatchObject({ llm_profile_ref: 'a', schema_version: AGENT_SETTINGS_SCHEMA_VERSION, tools: expectedTools });
+  expect(loaded.json().agent).not.toHaveProperty('enable_sub_agents');
+  expect(JSON.stringify(f.observed[1]!.messages)).toContain('before restart');
+  expect(JSON.stringify(f.observed[1]!.messages)).toContain('after restart');
+  const live = await server.app.inject({ method: 'POST', url: '/api/conversations',
+    payload: { [field]: { llm_profile_ref: 'a', enable_sub_agents: false } } });
+  expect(live.statusCode).toBe(422);
+});
+
+test('an invalid saved agent_settings fails its own run and leaves other conversations usable', async () => {
+  const f = await fixture({ errorLogger: { error: vi.fn() } });
+  await f.server.app.close();
+  const saved = await metadata(f);
+  delete saved.request.agent;
+  delete saved.request.resolved_launch;
+  saved.request.agent_settings = { agent_kind: 'invalid' };
+  await writeFile(path.join(f.root, 'conversations', f.id, 'meta.json'), JSON.stringify(saved));
+  const server = await createAgentServerApp(f.options);
+  servers.push(server);
+  await send(server, f.id);
+  await settled(server, f.id, 'error');
+  expect(f.observed).toEqual([]);
+  const other = await server.app.inject({ method: 'POST', url: '/api/conversations',
+    payload: { agent: { llm_profile_ref: 'a', tools: [], condenser: { enabled: false } } } });
+  expect(other.statusCode).toBe(201);
+  await send(server, other.json().id);
+  await settled(server, other.json().id);
+  expect(f.observed.map(call => call.profile)).toEqual(['a']);
+});
+
+test('restoring an injected agent factory preserves its exact saved payload', async () => {
+  const factory = vi.fn(async () => new Agent({ llm: TestLLM.fromMessages([reply('custom reply')]), tools: [] }));
+  const f = await fixture({ agentFactory: factory });
+  await f.server.app.close();
+  const saved = await metadata(f);
+  const opaque = { llm_profile_ref: 'a', tools: [], enable_sub_agents: false, host_field: 'preserve' };
+  saved.request.agent = opaque;
+  await writeFile(path.join(f.root, 'conversations', f.id, 'meta.json'), JSON.stringify(saved));
+  const server = await createAgentServerApp(f.options);
+  servers.push(server);
+  expect((await server.app.inject(`/api/conversations/${f.id}`)).json().agent).toEqual(opaque);
+  await send(server, f.id);
+  await settled(server, f.id);
+  expect(factory).toHaveBeenCalledWith(opaque, expect.anything());
+});
 
 test('a changed config reference rebinds the existing conversation and preserves history and usage', async () => {
   let selected: string | undefined = 'a';

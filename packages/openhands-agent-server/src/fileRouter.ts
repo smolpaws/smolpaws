@@ -35,7 +35,7 @@ async function uploadFile(reply: ReplyLike, rawPath: string | null, request: Fas
     }
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
     await fs.writeFile(targetPath, bytes);
-    return { success: true };
+    return { success: true, file_size: bytes.length };
   } catch (error) {
     if (isErrno(error, 'EISDIR')) return reply.status(400).send({ detail: 'Path is a directory' });
     if (isErrno(error, 'EEXIST') || isErrno(error, 'ENOTDIR')) return reply.status(400).send({ detail: 'A parent of the path is not a directory' });
@@ -127,9 +127,14 @@ async function searchSubdirs(reply: ReplyLike, request: FastifyRequest, config: 
   }
   const entries = await subdirectories(targetPath, includeHidden);
   const pageId = stringQuery(query.page_id);
-  const start = pageId === null ? 0 : Math.max(0, entries.findIndex((entry) => entry.name.toLowerCase() === pageId));
+  let start = 0;
+  if (pageId !== null) {
+    const exact = entries.findIndex((entry) => entry.name === pageId);
+    // Previous releases issued lowercase bookmarks.
+    start = exact >= 0 ? exact : Math.max(0, entries.findIndex((entry) => entry.name.toLowerCase() === pageId));
+  }
   const items = entries.slice(start, start + limit);
-  const next = entries[start + limit]?.name.toLowerCase() ?? null;
+  const next = entries[start + limit]?.name ?? null;
   return { items, next_page_id: next };
 }
 
@@ -235,7 +240,11 @@ async function subdirectories(targetPath: string, includeHidden: boolean): Promi
   return entries
     .filter((entry) => entry.isDirectory() && (includeHidden || !entry.name.startsWith('.')))
     .map((entry) => ({ name: entry.name, path: path.join(targetPath, entry.name) }))
-    .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }));
+    .sort((left, right) => {
+      // UTF-8 byte order preserves Python's Unicode code-point ordering.
+      return Buffer.from(left.name.toLowerCase()).compare(Buffer.from(right.name.toLowerCase()))
+        || Buffer.from(left.name).compare(Buffer.from(right.name));
+    });
 }
 
 function isErrno(error: unknown, code: string): error is { readonly code: string } {

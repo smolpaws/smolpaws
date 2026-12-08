@@ -138,3 +138,8 @@ Trajectory ZIP export in the same bead must use the owning request's
 process-global defaults. Preserve credential/transient exclusions and cleanup
 requirements above, and port the source regression with two independent app
 configs before implementing this absent route.
+
+Server-launched child conversations are tracked under
+`OPENAPI-DEFERRED-001`. Revisit this route with parent configuration inheritance,
+workspace isolation, durable parent-child links and run admission. Until then,
+clients cannot start a child through the server.

@@ -6,11 +6,11 @@ import { conversationExecutionStatus, createMetricsResetEvent, metricsSnapshot, 
 
 import { RunAdmission, type RunSlot } from './runAdmission.js';
 import { ConversationLease, ConversationLeaseHeldError, defaultLeaseTtlMs, leaseFileName, leaseLockFileName } from './conversationLease.js';
-import { conversationDirectory, ConversationMetadataStore } from './conversationMetadata.js';
+import { conversationDirectory, ConversationMetadataStore, persistMetadataUpdate, type PrepareMetadataUpdate } from './conversationMetadata.js';
 import { defaultErrorLogger, safeErrorDiagnostics, type ErrorLogger } from './errorDiagnostics.js';
 import { conversationSecretRef, extractConversationSecrets, withoutConversationSecrets } from './conversationSecrets.js';
 import { EventService, type AgentFactory, type EventServiceOptions } from './eventService.js';
-import type { ProfileRuntimeOptions, UpdateConversationRequest as UpdateStoredRequest } from './profileRuntime.js';
+import type { ProfileRuntimeOptions } from './profileRuntime.js';
 import {
   type ConversationInfo,
   type ConversationPage,
@@ -31,6 +31,7 @@ export interface ConversationServiceOptions {
   readonly observability?: ObservabilityRuntime;
   readonly errorLogger?: ErrorLogger;
   readonly agentFactory?: AgentFactory;
+  readonly restoreRequest?: (request: StartConversationRequest) => StartConversationRequest;
   readonly getDefaultAgentSettings?: EventServiceOptions['getDefaultAgentSettings'];
   readonly persistenceDir?: string;
   readonly secretStore?: SecretStore;
@@ -228,14 +229,10 @@ export class ConversationService {
     if (stored === undefined) {
       return false;
     }
-    if (request.title !== undefined) {
-      stored.title = request.title;
-    }
-    if (request.tags !== undefined) {
-      stored.tags = request.tags;
-    }
-    stored.updated_at = new Date().toISOString();
-    await this.saveOwnedConversation(stored);
+    await this.updateOwnedMetadata(stored, () => ({
+      ...(request.title === undefined ? {} : { title: request.title }),
+      ...(request.tags === undefined ? {} : { tags: request.tags }),
+    }));
     return true;
   }
 
@@ -248,9 +245,7 @@ export class ConversationService {
     const title = await service.generateTitle(maxLength);
     const stored = this.conversations.get(conversationId);
     if (stored !== undefined) {
-      stored.title = title;
-      stored.updated_at = new Date().toISOString();
-      await this.saveOwnedConversation(stored);
+      await this.updateOwnedMetadata(stored, () => ({ title }));
     }
     return title;
   }
@@ -379,6 +374,7 @@ export class ConversationService {
           if (error instanceof ConversationLeaseHeldError) continue;
           throw error;
         }
+        if (this.options.restoreRequest !== undefined) stored.request = this.options.restoreRequest(stored.request);
         const service = new EventService(this.eventServiceOptions(stored));
         try {
           // The lease establishes that no other server owns execution. Repair only
@@ -412,7 +408,10 @@ export class ConversationService {
       ...(this.options.observability === undefined ? {} : { observability: this.options.observability }),
       errorLogger: this.errorLogger,
       saveConversation: (conversation) => this.saveOwnedConversation(conversation),
-      updateRequest: (update) => this.updateOwnedRequest(stored, update),
+      updateMetadata: (prepare) => this.updateOwnedMetadata(stored, prepare),
+      updateRequest: (update) => this.updateOwnedMetadata(stored, () => ({
+        request: startConversationRequestSchema.parse(update(stored.request)),
+      })),
       ...(this.options.profileRuntime === undefined ? {} : { profileRuntime: this.options.profileRuntime }),
       ...(this.options.agentFactory === undefined ? {} : { agentFactory: this.options.agentFactory }),
       ...(this.options.getDefaultAgentSettings === undefined ? {} : { getDefaultAgentSettings: this.options.getDefaultAgentSettings }),
@@ -458,17 +457,11 @@ export class ConversationService {
     await claimed.lease.guardedWrite(claimed.generation, () => this.metadataStore.saveConversation(stored));
   }
 
-  private async updateOwnedRequest(stored: StoredConversation, update: Parameters<UpdateStoredRequest>[0]): Promise<void> {
+  private async updateOwnedMetadata(stored: StoredConversation, prepare: PrepareMetadataUpdate): Promise<void> {
     const claimed = this.leases.get(stored.id);
     if (claimed === undefined) throw new Error(`conversation ${stored.id} is not owned by this server instance`);
-    await claimed.lease.guardedWrite(claimed.generation, async () => {
-      const request = startConversationRequestSchema.parse(update(stored.request));
-      const updated_at = new Date().toISOString();
-      await this.metadataStore.saveConversation({ ...stored, request, updated_at });
-      // Publish in memory before releasing the guard, so queued metadata saves see the new request.
-      stored.request = request;
-      stored.updated_at = updated_at;
-    });
+    await claimed.lease.guardedWrite(claimed.generation, () =>
+      persistMetadataUpdate(stored, prepare, (snapshot) => this.metadataStore.saveConversation(snapshot)));
   }
 
   private async claimLease(stored: StoredConversation): Promise<void> {

@@ -22,7 +22,7 @@ import { registerLlmRoutes } from './llmRouter.js';
 import { registerMetaProfileRoutes } from './metaProfilesRouter.js';
 import { createManagedLlmKeyRefreshHook } from './managedLlmKey.js';
 import { generateOpenApiSchema } from './openapi.js';
-import { createProfileAgentFactory, prepareProfileStartRequest, type ProfileContextConfigurator, type ProfileLlmClientFactory, type ProfileToolConfigurator } from './profileAgentFactory.js';
+import { createProfileAgentFactory, prepareProfileStartRequest, restoreProfileStartRequest, type ProfileContextConfigurator, type ProfileLlmClientFactory, type ProfileToolConfigurator } from './profileAgentFactory.js';
 import { registerProfileRoutes } from './profilesRouter.js';
 import { registerBashRoutes } from './bashRouter.js';
 import { McpServerNotFoundError, ServerStateService } from './serverState.js';
@@ -104,9 +104,9 @@ export async function createAgentServerApp(options: AgentServerAppOptions = {}):
   const profileCatalog = () => skillsCatalogService.discoverProfileCatalog();
   const browserAvailable = config.enableBrowser !== false && isToolAvailable(BROWSER_TOOL_NAME);
   const subscriptionAuth = options.subscriptionAuth ?? new OpenAISubscriptionAuth();
-  const llmClientFactory: ProfileLlmClientFactory = (profile, store) => {
+  const llmClientFactory: ProfileLlmClientFactory = (profile, store, clientOptions) => {
     const apiKeyRefreshHook = createManagedLlmKeyRefreshHook(profile);
-    const runtimeOptions = { subscriptionAuth, ...(apiKeyRefreshHook === undefined ? {} : { apiKeyRefreshHook }) };
+    const runtimeOptions = { ...clientOptions, subscriptionAuth, ...(apiKeyRefreshHook === undefined ? {} : { apiKeyRefreshHook }) };
     return (options.llmClientFactory ?? createClientFromProfile)(profile, store, runtimeOptions);
   };
   const usesProfileAgentFactory = options.agentFactory === undefined && options.conversationService === undefined;
@@ -137,7 +137,7 @@ export async function createAgentServerApp(options: AgentServerAppOptions = {}):
     secretStore,
     agentFactory,
     ...(usesProfileAgentFactory
-      ? { getDefaultAgentSettings: () => serverStateService.agentSettings() }
+      ? { getDefaultAgentSettings: () => serverStateService.agentSettings(), restoreRequest: restoreProfileStartRequest }
       : options.getDefaultAgentSettings === undefined ? {} : { getDefaultAgentSettings: options.getDefaultAgentSettings }),
     ...(usesProfileAgentFactory ? { profileRuntime: {
       getProfile: (name: string) => serverStateService.getProfile(name),

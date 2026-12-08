@@ -1,0 +1,450 @@
+{
+  "schemaVersion": 1,
+  "repository": "OpenHands/software-agent-sdk",
+  "from": "5fa4dea24c52fe3ac53fa4e3e67a1376b72189e2",
+  "to": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
+  "inventorySha256": "0484de82ee8dcdfc04dcc48f9d45ccdf235e9f3b6a3d49362c16db1eebbb6021",
+  "items": {
+    "6530325e9dd0ea1b6b4f1994d7dab52764cfc3f1:server": {
+      "disposition": "DEFERRED",
+      "reason": "Standalone skills in a registered marketplace need the registered-repository loader. Native SkillsService accepts an injected loader and reports unavailable auto-load explicitly when the host does not supply it. Revisit with standalone and selected-name tests against the default registered marketplace implementation.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "src/skillsService.ts",
+        "src/__tests__/skillsService.test.ts"
+      ]
+    },
+    "4a5f5a09096aea331b91481a5ff94dbfed22940e:server": {
+      "disposition": "DEFERRED",
+      "reason": "Reserve run capacity before persisting a gateway turn when implementing the OpenAI-compatible gateway. The source change is scoped to the gateway caller. Ordinary append and managed-start admission retain their distinct existing contracts.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "transpile/deferred-operations.md"
+      ]
+    },
+    "304ea67a7993c04c45a4d2caefa5a0ad228e9c61:server": {
+      "disposition": "PORT",
+      "reason": "Apply the order filter before setting the next Bash cursor. A zero lower bound is valid and a final matching page has no continuation even when other command files follow.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/upstreamContractParity.test.ts"
+      ]
+    },
+    "60c6f62133e0f649e2e71ec8c8aa51a06a1fb0f0:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "Run failures already use bounded error diagnostics and a structured logger. The TypeScript runtime does not render Rich tracebacks on the service event loop.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/errorDiagnostics.ts",
+        "src/__tests__/conversationError.test.ts"
+      ]
+    },
+    "a6c7bf5591f64ca62c653565d7498d72e155e789:server": {
+      "disposition": "DEVIATION",
+      "reason": "Profile-first switching selects and snapshots a validated server profile. The native API does not replace a registered usage-ID LLM with a caller-provided Python LLM object.",
+      "policy": "DEV-SERVER-009",
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/profileSwitch.test.ts"
+      ]
+    },
+    "8ba8ccbeb1a5306835f44f5f0f8ab20516373ee9:server": {
+      "disposition": "DEFERRED",
+      "reason": "Goal-loop execution and resume are not implemented. When implemented, restoration must persist inactive/interrupted status for a previously active loop before it can be resumed.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "src/conversationRouter.ts"
+      ]
+    },
+    "76055f697a5e9295252e0d54ab4ea822946e5c54:server": {
+      "disposition": "PORT",
+      "reason": "Limit profile validation to a bounded primary-model attempt with provider retries disabled and report quota exhaustion as invalid. As in Python, a preflight timeout is transient and returns valid: true. Preserve managed authentication renewal and subscription credential handling.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/profileValidation.test.ts"
+      ]
+    },
+    "c73ec79e3fd1dfc1e5d6326fca4e0c14fa10029f:server": {
+      "disposition": "PORT",
+      "reason": "Collect every Bash output page in order and return the final status with joined stdout and stderr. The HTTP regression exceeds the per-event output size.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/upstreamContractParity.test.ts"
+      ]
+    },
+    "bf9b6057b00e1b2b532ecff508c0d92d818adced:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "Only the Python Linux Canvas backend tests gain platform guards. There is no native Canvas process suite to gate.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "transpile/deferred-operations.md"
+      ]
+    },
+    "6235a41b5b847296e9f8bece1479c060e9a14a5f:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "The native config is constructed from environment defaults and explicit application options. It does not merge a Python config-file tree with OH_*_IS_NONE sentinel values.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/config.ts",
+        "src/app.ts"
+      ]
+    },
+    "8869bcd914af1ef3fb588eeeab7c4b502b83a93e:server": {
+      "disposition": "DEFERRED",
+      "reason": "Conversation-scoped Bash routes are deferred. Include UUID validation and return 422 on malformed conversation IDs when introducing them.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "transpile/deferred-operations.md"
+      ]
+    },
+    "e5a1602e3bbc8b55571b7777bd6b6142101f11ad:server": {
+      "disposition": "DEFERRED",
+      "reason": "The MCP OAuth callback is a deferred operation. Reject malformed callback ports with 400 before dispatch when the callback endpoint is ported.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "transpile/deferred-operations.md"
+      ]
+    },
+    "7abcd3bab78f988b2f2ca2485f4626a5484ce313:server": {
+      "disposition": "DEFERRED",
+      "reason": "Runtime response proxying is deferred. Drop upstream Date and Server on proxied responses and preserve other headers when implementing the proxy.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "transpile/deferred-operations.md"
+      ]
+    },
+    "079d410db4fe17ccfe28b80f58b12676cf854c7c:server": {
+      "disposition": "DEFERRED",
+      "reason": "The selected SDK does not implement a navigable active leaf or path-to-root semantics. Native forks have their own event logs. Filter final responses to the active branch after the SDK tree and navigation APIs land.",
+      "policy": null,
+      "tracking": [
+        "conversation-tree-port",
+        "conversation-tree-http-port"
+      ],
+      "evidence": [
+        "src/eventService.ts",
+        "src/conversationService.ts"
+      ]
+    },
+    "f676088d7a46f7bf6ab15f4b2d6551f8106cc30e:server": {
+      "disposition": "PORT",
+      "reason": "Reject whitespace-only PATCH titles at validation. The saved title survives both spaces and tab/newline inputs.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/upstreamContractParity.test.ts"
+      ]
+    },
+    "478a6f9caebc42e3e2625f741ea73336a2551b90:server": {
+      "disposition": "DEFERRED",
+      "reason": "The multi-workspace mutation store is deferred. Identical writes must skip persistence when the store and workspace endpoints are implemented.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "transpile/deferred-operations.md"
+      ]
+    },
+    "07e6e059afd836817d8263d3edb67cb95d5c203e:server": {
+      "disposition": "PORT",
+      "reason": "Describe the 422 secret validation response and apply the shared name schema to reads, deletes, and writes. The HTTP regression checks all three methods and their published descriptions.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/batch04-boundaries.test.ts"
+      ]
+    },
+    "fd96074269cee08e8d8da917512b26b8d49c98f6:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "The upstream change corrects the agent-profile seeding docstring to describe the materialization report. No request or response behavior changed.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "transpile/python-openapi.json",
+        "src/agentProfilesRouter.ts"
+      ]
+    },
+    "57c71706e83c83b8f58a6b4efc959f5132cec94b:server": {
+      "disposition": "DEFERRED",
+      "reason": "Canvas backend artifact execution is deferred. Refuse non-gzip artifacts with 409 before starting the backend when its runtime is implemented.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "transpile/deferred-operations.md"
+      ]
+    },
+    "1396fa7ff6510a28fe9587b1708376f23507cd5b:server": {
+      "disposition": "PORT",
+      "reason": "A stored scoping profile whose identity survives malformed content yields 400. A busy secret-metadata or profile read yields 503. Unknown scoping IDs and unreadable launch IDs keep their 404 responses.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/secretScoping.test.ts"
+      ]
+    },
+    "75dec1d3ef1cf1630502b31e83527e8e3301fb18:server": {
+      "disposition": "PORT",
+      "reason": "Treat a naive Bash datetime as UTC and preserve explicit offsets. The actual HTTP range returns identical events for UTC, naive, and offset spellings, including under a non-UTC host timezone.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/upstreamContractParity.test.ts"
+      ]
+    },
+    "47c50f7e5c6862822990065b6eee23718f5e650e:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "The change shortens Python tmux socket paths. Native Bash uses child processes and process groups without a tmux socket.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/bashService.ts"
+      ]
+    },
+    "f621dab57be854aaee3a982c83b6bf34b8ce5705:server": {
+      "disposition": "PORT",
+      "reason": "Fence writes under conversation ownership and publish new metadata only after the save succeeds. A rejected stale write cannot change visible title, tags, or secret references.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/conversationLifecycle.test.ts"
+      ]
+    },
+    "804498a61126a90917efebb5c2c25defb53f2cf0:server": {
+      "disposition": "DEFERRED",
+      "reason": "The gateway turn-resume path is deferred. If introduced, its handling of a run waiting for confirmation must respect the native confirmation policy.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "transpile/deferred-operations.md",
+        "TRANSPILE_RULES.md"
+      ]
+    },
+    "8ee5cba234d14f7841b52c3c8259a884a9179fdb:server": {
+      "disposition": "DEFERRED",
+      "reason": "The native store uses exact profile IDs. File-style profile aliases and the SDK referrer scan are deferred. When introduced, canonicalize both active and referenced profiles before deletion or rename.",
+      "policy": null,
+      "tracking": [
+        "8ee5cba234d14f7841b52c3c8259a884a9179fdb"
+      ],
+      "evidence": [
+        "src/serverState.ts",
+        "src/profilesRouter.ts"
+      ]
+    },
+    "e785defbf652f9c819d53d5ab8ea8eeb8332a942:server": {
+      "disposition": "DEFERRED",
+      "reason": "HTTP webhook batch delivery is deferred. When a batch fills during an in-flight POST, schedule the next POST immediately after the current send. Native event streams use WebSockets.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "src/pubSub.ts",
+        "src/sockets.ts"
+      ]
+    },
+    "9af99982a1250b1b5d5095a5a49df4107fc18e14:server": {
+      "disposition": "DEFERRED",
+      "reason": "The Python telemetry outcome subscriber and its destination are not implemented. When adding that subscriber, emit actual cache/input/output usage buckets from the accounting source. Native usage accounting has separate SDK event coverage.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "src/conversationObservability.ts",
+        "src/__tests__/metrics.test.ts"
+      ]
+    },
+    "7d459bcb1111e42cb2e8059d26bc6354ca6cb510:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "The Python TelemetrySpec salt fallback docstring changed. There is no native TelemetrySpec salt setting.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/config.ts"
+      ]
+    },
+    "615759cc3497c8e4a8037a65c3f960da50156b65:server": {
+      "disposition": "DEFERRED",
+      "reason": "Native tool-module qualnames are protocol metadata and are never imported from a request. Validate unregistered tool requests against the trusted runtime catalog for custom factories when their creation-time capability contract is available.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "src/toolModuleProvenance.ts",
+        "src/profileAgentFactory.ts"
+      ]
+    },
+    "eac3ee16cc988ca4182f3f4e52b1dee67828cd12:server": {
+      "disposition": "DEFERRED",
+      "reason": "VS Code server URL generation is deferred. Percent-encode the folder and token parameters when implementing it.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "transpile/deferred-operations.md"
+      ]
+    },
+    "af05c8b46a8a0a318f853e6297736fb883c8de73:server": {
+      "disposition": "PORT",
+      "reason": "Both upload paths return the number of bytes actually written, including zero. The public response schema exposes file_size.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/fileRouteCompatibility.test.ts"
+      ]
+    },
+    "501d27323cf36325242508de6fbf6a6a66c05b2b:server": {
+      "disposition": "PORT",
+      "reason": "Subdirectory pagination breaks case-insensitive ties by exact name and keeps exact-case continuations. Older lower-case cursors still resolve.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/fileRouteCompatibility.test.ts"
+      ]
+    },
+    "e98b95654fdfe4001d605a6f61893d65d8fa0b3d:server": {
+      "disposition": "PORT",
+      "reason": "Check that a conversation exists before responding to ask_agent. Unknown IDs yield 404 and the existing unsupported-operation response for known IDs is preserved.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/upstreamContractParity.test.ts"
+      ]
+    },
+    "9d07c6d55d1b371ed3d7ce6fba472ecef50f7a90:server": {
+      "disposition": "PORT",
+      "reason": "Publish a 99-item array limit and a 422 response. A repeated query with 99 unknown IDs returns 99 nulls. The 100th ID produces a 422 that names the limit. The supported GET-body alias enforces the same bound.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/upstreamContractParity.test.ts"
+      ]
+    },
+    "75abe1eb3f5fca908578d4437e8fee36125e4b0b:server": {
+      "disposition": "PORT",
+      "reason": "Match bare event kinds and their exact qualified Python class names in search and count. A partial module path or unrelated prefix yields no matches.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/upstreamContractParity.test.ts"
+      ]
+    },
+    "5966c781ed014efc96c028a99bddd4ff78426741:server": {
+      "disposition": "DEFERRED",
+      "reason": "POST /api/conversations/{conversation_id}/children needs a pluggable child launcher, inherited configuration, workspace isolation, and a durable parent-child link. A native subagent definition alone cannot start that child.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001",
+        "openhands-agent-wlw.8"
+      ],
+      "evidence": [
+        "transpile/openapi-policy.json",
+        "transpile/deferred-operations.md"
+      ]
+    },
+    "10b9b5a9242f548e6a38a7e9bfa7ddeb1795b976:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "A Python live-server fixture isolates inherited Canvas environment. The native server has no Canvas runtime and its HTTP tests use isolated application instances.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/app.test.ts"
+      ]
+    },
+    "7a714f41db5cee3191735a4539a453755f6a5e7c:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "createAgentServerApp constructs the conversation service from its supplied config. Its tests use separate persistence roots without a process-global conversation service.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/app.ts",
+        "src/__tests__/app.test.ts",
+        "src/__tests__/conversationLifecycle.test.ts"
+      ]
+    },
+    "3f26a0570e96e92c6af0b75388e31c9bf4f23efc:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "Python fixture and platform-specific test isolation changed, without a new runtime protocol. Native Vitest fixtures use disposable test roots.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "transpile/python-openapi.meta.json",
+        "src/__tests__/app.test.ts"
+      ]
+    },
+    "0b51554da5baa94fbd0b7919eec6a610fdbe93ec:server": {
+      "disposition": "DEFERRED",
+      "reason": "Webhook POST retry timing is deferred with HTTP webhook delivery. A failed batch must re-arm the timer so queued events can drain.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": [
+        "src/pubSub.ts",
+        "src/sockets.ts"
+      ]
+    },
+    "59b2831c17fbd6793f1cb8103d3fd91e57420324:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "A live runPromise causes immediate rejection before the server enters a conversation or waits for further state. Existing admission tests exercise competing runs.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/eventService.ts",
+        "src/__tests__/runAdmissionIntegration.test.ts"
+      ]
+    },
+    "3e8e17bee85494eb5ec2eae71ad0bb011e35b33d:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "The Python dependency pin prevents installing MCP 2.x through LiteLLM. Node does not install LiteLLM. The locked Python environment generated the OpenAPI and provider namespace reference.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/llmProviderNames.ts",
+        "transpile/python-openapi.meta.json"
+      ]
+    },
+    "33d8aa29c3078d074799e2fbf5e847aeb2d71360:server": {
+      "disposition": "PORT",
+      "reason": "Load durable settings and native conversation agent snapshots through the persisted-data migration. Restarted conversations resume their existing history and saved profile through both historical request fields. Fresh HTTP settings stay strict and custom factories retain their original agent payload.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/serverState.test.ts",
+        "src/__tests__/profileSwitch.test.ts"
+      ]
+    }
+  }
+}

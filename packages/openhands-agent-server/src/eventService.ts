@@ -28,7 +28,7 @@ import {
 } from '@smolpaws/openhands-agent';
 
 import { ConversationLeaseHeldError, ConversationLeaseInvalidError, ConversationOwnershipLostError } from './conversationLease.js';
-import { resolvePersistenceRoot } from './conversationMetadata.js';
+import { persistMetadataUpdate, resolvePersistenceRoot, type PrepareMetadataUpdate } from './conversationMetadata.js';
 import { defaultErrorLogger, safeErrorDiagnostics, safeRunError, type ErrorLogger } from './errorDiagnostics.js';
 import { conversationSecretRef, extractConversationSecretUpdates } from './conversationSecrets.js';
 import { type ConfirmationResponseRequest, type EventPage, type EventSortOrder, textFromContent } from './models.js';
@@ -63,6 +63,7 @@ export interface EventServiceOptions {
   readonly events?: readonly Event[];
   readonly eventLog?: EventLog;
   readonly saveConversation?: (stored: StoredConversation) => Promise<void>;
+  readonly updateMetadata?: (prepare: PrepareMetadataUpdate) => Promise<void>;
   readonly secretStore?: SecretStore;
   readonly profileRuntime?: ProfileRuntimeOptions;
   readonly updateRequest?: UpdateConversationRequest;
@@ -76,6 +77,7 @@ export class EventService {
   private readonly pubSub = new PubSub<Event>(50, { isStreamingDelta: isStreamingDeltaEvent });
   private readonly errorLogger: ErrorLogger;
   private readonly saveConversation: (stored: StoredConversation) => Promise<void>;
+  private readonly updateMetadata: (prepare: PrepareMetadataUpdate) => Promise<void>;
   private readonly secretStore: SecretStore | undefined;
   private readonly agentFactory: AgentFactory | undefined;
   private readonly getDefaultAgentSettings: EventServiceOptions['getDefaultAgentSettings'];
@@ -104,6 +106,7 @@ export class EventService {
     this.refreshSearchIndex = refreshSearchIndex;
     this.state = new ConversationState({ eventLog: this.eventLog, events: options.events ?? [] });
     this.saveConversation = options.saveConversation ?? (async () => undefined);
+    this.updateMetadata = options.updateMetadata ?? ((prepare) => persistMetadataUpdate(this.stored, prepare, this.saveConversation));
     this.secretStore = options.secretStore;
     this.agentFactory = options.agentFactory;
     this.getDefaultAgentSettings = options.getDefaultAgentSettings;
@@ -324,16 +327,18 @@ export class EventService {
       throw new Error('conversation_secret_store_not_configured');
     }
     const updates = extractConversationSecretUpdates(secrets);
-    await Promise.all([
-      ...[...updates.set].map(([name, value]) => store.set(conversationSecretRef(this.stored.id, name), value)),
-      ...updates.delete.map((name) => store.delete(conversationSecretRef(this.stored.id, name))),
-    ]);
-    const names = new Set(this.stored.secret_names);
-    for (const name of updates.set.keys()) names.add(name);
-    for (const name of updates.delete) names.delete(name);
-    this.stored.secret_names = [...names].sort();
-    this.touch();
-    await this.saveConversation(this.stored);
+    await this.updateMetadata(async () => {
+      for (const [name, value] of updates.set) {
+        await store.set(conversationSecretRef(this.stored.id, name), value);
+      }
+      for (const name of updates.delete) {
+        await store.delete(conversationSecretRef(this.stored.id, name));
+      }
+      const names = new Set(this.stored.secret_names);
+      for (const name of updates.set.keys()) names.add(name);
+      for (const name of updates.delete) names.delete(name);
+      return { secret_names: [...names].sort() };
+    });
   }
 
   async setConfirmationPolicy(_policy: unknown): Promise<void> {
@@ -680,11 +685,39 @@ function isConversationAlreadyRunning(error: unknown): boolean {
   return error instanceof Error && error.message === 'conversation_already_running';
 }
 
+// The Python endpoint accepts event.__class__.__module__ plus its name.
+const pythonEventModules = {
+  ACPToolCallEvent: 'acp_tool_call',
+  ActionEvent: 'llm_convertible.action',
+  AgentErrorEvent: 'llm_convertible.observation',
+  Condensation: 'condenser',
+  CondensationRequest: 'condenser',
+  CondensationSummaryEvent: 'condenser',
+  ConversationErrorEvent: 'conversation_error',
+  ConversationStateUpdateEvent: 'conversation_state',
+  HookExecutionEvent: 'hook_execution',
+  InterruptEvent: 'user_action',
+  LLMCompletionLogEvent: 'llm_completion_log',
+  MessageEvent: 'llm_convertible.message',
+  ObservationEvent: 'llm_convertible.observation',
+  PauseEvent: 'user_action',
+  SecurityAnalysisEvent: 'security',
+  StreamingDeltaEvent: 'streaming_delta',
+  SystemPromptEvent: 'llm_convertible.system',
+  TokenEvent: 'token',
+  UserRejectObservation: 'llm_convertible.observation',
+} satisfies Record<Exclude<Event['kind'], 'ResumeTranscriptEvent'>, string>;
+// ResumeTranscriptEvent is native-only and has no qualified Python spelling.
+const qualifiedEventKinds = new Map(Object.entries(pythonEventModules).map(
+  ([kind, module]) => [`openhands.sdk.event.${module}.${kind}`, kind],
+));
+
 function eventFilter(kind: string | null, source: string | null, body: string | null, since: Date | null, until: Date | null): ((event: Event) => boolean) | null {
   if (kind === null && source === null && body === null && since === null && until === null) return null;
+  const filterKind = kind === null ? null : qualifiedEventKinds.get(kind) ?? kind;
   const needle = body?.toLowerCase();
   return event => {
-    if (kind !== null && event.kind !== kind && !kind.endsWith(`.${event.kind}`)) return false;
+    if (filterKind !== null && event.kind !== filterKind) return false;
     if (source !== null && event.source !== source) return false;
     if (since !== null || until !== null) {
       const timestamp = Date.parse(event.timestamp);

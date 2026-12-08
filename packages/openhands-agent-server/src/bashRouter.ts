@@ -16,12 +16,13 @@ import {
 export function registerBashRoutes(app: FastifyInstance, service: BashEventService): void {
   app.get('/api/bash/bash_events/search', async (request) => {
     const query = queryRecord(request);
+    const order = stringQuery(query.order__gt);
     return service.searchBashEvents({
       kind: stringQuery(query.kind__eq),
       commandId: stringQuery(query.command_id__eq),
-      timestampGte: dateQuery(query.timestamp__gte),
-      timestampLt: dateQuery(query.timestamp__lt),
-      orderGt: intQuery(query.order__gt, Number.NaN),
+      timestampGte: dateQuery(query.timestamp__gte, 'UTC'),
+      timestampLt: dateQuery(query.timestamp__lt, 'UTC'),
+      orderGt: order === null ? null : parseBody(z.coerce.number().int(), order),
       pageId: stringQuery(query.page_id),
       limit: intQuery(query.limit, 100),
       sortOrder: query.sort_order === 'TIMESTAMP_DESC' ? 'TIMESTAMP_DESC' : 'TIMESTAMP',

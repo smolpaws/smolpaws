@@ -85,6 +85,7 @@ export interface RouteSpec {
   readonly path: string;
   readonly tags: readonly string[];
   readonly summary: string;
+  readonly description?: string;
   readonly requestBody?: Schema;
   readonly requestBodyRequired?: boolean;
   readonly requestBodyContentType?: string;
@@ -158,6 +159,11 @@ const eventSearchQuery: readonly QueryParameterSpec[] = [
 ];
 const eventCountQuery: readonly QueryParameterSpec[] = eventSearchQuery.filter((parameter) => parameter.name !== 'limit' && parameter.name !== 'page_id' && parameter.name !== 'sort_order');
 const idsQuery: readonly QueryParameterSpec[] = [{ name: 'ids', schema: { type: 'string' }, required: true, description: 'Comma-separated IDs.' }];
+const conversationIdsQuery: QueryParameterSpec = {
+  name: 'ids', required: true,
+  schema: { type: 'array', items: { type: 'string', format: 'uuid' }, maxItems: 99 },
+};
+const fileUploadResultSchema = successSchema.extend({ file_size: z.number().int().nonnegative() });
 const pathQuery: readonly QueryParameterSpec[] = [{ name: 'path', schema: { type: 'string' }, required: true, description: 'Filesystem path.' }];
 const includeSkillsQuery: readonly QueryParameterSpec[] = [{ name: 'include_skills', schema: { type: 'boolean', default: false } }];
 const statusQuery: readonly QueryParameterSpec[] = [{ name: 'status', schema: { type: 'string', nullable: true } }];
@@ -206,7 +212,7 @@ export const routeSpecs = [
 
   { method: 'get', path: '/api/conversations/search', tags: ['Conversations'], summary: 'Search conversations', query: [...paginationQuery, ...statusQuery, ...conversationSortOrderQuery, ...includeSkillsQuery], responses: { 200: conversationPageSchema } },
   { method: 'get', path: '/api/conversations/count', tags: ['Conversations'], summary: 'Count conversations', query: statusQuery, responses: { 200: z.number().int().nonnegative() } },
-  { method: 'get', path: '/api/conversations', tags: ['Conversations'], summary: 'Batch get conversations', query: [...idsQuery, ...includeSkillsQuery], responses: { 200: conversationBatchSchema } },
+  { method: 'get', path: '/api/conversations', tags: ['Conversations'], summary: 'Batch get conversations', query: [conversationIdsQuery, ...includeSkillsQuery], responses: { 200: conversationBatchSchema, 422: null } },
   { method: 'post', path: '/api/conversations', tags: ['Conversations'], summary: 'Start conversation', query: includeSkillsQuery, headers: observabilityHeaders, requestBody: openApiStartConversationRequestSchema, responses: { 200: conversationInfoSchema, 201: conversationInfoSchema, 429: null, 422: null } },
   { method: 'get', path: '/api/conversations/{conversation_id}', tags: ['Conversations'], summary: 'Get conversation', query: includeSkillsQuery, responses: { 200: conversationInfoSchema, 404: null } },
   { method: 'patch', path: '/api/conversations/{conversation_id}', tags: ['Conversations'], summary: 'Update conversation metadata', requestBody: updateConversationRequestSchema, responses: { 200: successSchema, 404: null } },
@@ -256,10 +262,10 @@ export const routeSpecs = [
   { method: 'post', path: '/api/settings/mcp/{settings_key}', tags: ['Settings'], summary: 'Create Mcp Server', requestBody: mcpServerSchema, responses: { 201: settingsResponseSchema, 422: null } },
   { method: 'patch', path: '/api/settings/mcp/{settings_key}', tags: ['Settings'], summary: 'Patch Mcp Server', requestBody: mcpServerPatchSchema, responses: { 200: settingsResponseSchema, 422: null } },
   { method: 'delete', path: '/api/settings/mcp/{settings_key}', tags: ['Settings'], summary: 'Delete Mcp Server', responses: { 200: settingsResponseSchema, 422: null } },
-  { method: 'get', path: '/api/settings/secrets', tags: ['Settings'], summary: 'List secret metadata', query: [{ name: 'agent_profile_id', schema: { type: 'string', nullable: true } }], responses: { 200: secretsListResponseSchema, 404: null } },
-  { method: 'put', path: '/api/settings/secrets', tags: ['Settings'], summary: 'Create or update a keychain-backed secret', requestBody: secretCreateRequestSchema, responses: { 200: secretItemResponseSchema, 422: null } },
-  { method: 'get', path: '/api/settings/secrets/{name}', tags: ['Settings'], summary: 'Get redacted secret metadata', responses: { 200: secretItemResponseSchema, 404: null } },
-  { method: 'delete', path: '/api/settings/secrets/{name}', tags: ['Settings'], summary: 'Delete a keychain-backed secret', responses: { 200: successSchema, 404: null } },
+  { method: 'get', path: '/api/settings/secrets', tags: ['Settings'], summary: 'List secret metadata', query: [{ name: 'agent_profile_id', schema: { type: 'string', nullable: true } }], responses: { 200: secretsListResponseSchema, 400: null, 404: null, 503: null } },
+  { method: 'put', path: '/api/settings/secrets', tags: ['Settings'], summary: 'Create or update a keychain-backed secret', description: 'Returns 422 if the secret name or value is invalid.', requestBody: secretCreateRequestSchema, responses: { 200: secretItemResponseSchema, 422: null } },
+  { method: 'get', path: '/api/settings/secrets/{name}', tags: ['Settings'], summary: 'Get redacted secret metadata', description: 'Returns 422 if the secret name is invalid.', responses: { 200: secretItemResponseSchema, 404: null, 422: null } },
+  { method: 'delete', path: '/api/settings/secrets/{name}', tags: ['Settings'], summary: 'Delete a keychain-backed secret', description: 'Returns 422 if the secret name is invalid.', responses: { 200: successSchema, 404: null, 422: null } },
 
   { method: 'get', path: '/api/profiles', tags: ['Profiles'], summary: 'List LLM profiles', responses: { 200: profileListResponseSchema } },
   { method: 'get', path: '/api/meta-profiles', tags: ['Meta-profiles'], summary: 'List meta-profiles', responses: { 200: metaProfileListResponseSchema, 400: null, 503: null } },
@@ -302,9 +308,9 @@ export const routeSpecs = [
   { method: 'get', path: '/api/git/changes/{path}', tags: ['Git'], summary: 'Get git changes for path', responses: { 200: z.array(gitChangeSchema), 400: null } },
   { method: 'get', path: '/api/git/diff/{path}', tags: ['Git'], summary: 'Get git diff for path', responses: { 200: gitDiffSchema, 400: null } },
 
-  { method: 'post', path: '/api/file/upload', tags: ['File'], summary: 'Upload file', query: pathQuery, requestBody: z.unknown(), requestBodyRequired: true, requestBodyContentType: 'multipart/form-data', responses: { 200: successSchema, 400: null, 403: null } },
+  { method: 'post', path: '/api/file/upload', tags: ['File'], summary: 'Upload file', query: pathQuery, requestBody: z.unknown(), requestBodyRequired: true, requestBodyContentType: 'multipart/form-data', responses: { 200: fileUploadResultSchema, 400: null, 403: null } },
   { method: 'get', path: '/api/file/download', tags: ['File'], summary: 'Download file', responseContentType: 'application/octet-stream', query: pathQuery, responses: { 200: z.unknown(), 400: null, 403: null, 404: null } },
-  { method: 'post', path: '/api/file/upload/{path}', tags: ['File'], summary: 'Upload file by path', responses: { 200: successSchema, 400: null, 403: null } },
+  { method: 'post', path: '/api/file/upload/{path}', tags: ['File'], summary: 'Upload file by path', responses: { 200: fileUploadResultSchema, 400: null, 403: null } },
   { method: 'get', path: '/api/file/download/{path}', tags: ['File'], summary: 'Download file by path', responseContentType: 'application/octet-stream', responses: { 200: z.unknown(), 400: null, 403: null, 404: null } },
   { method: 'get', path: '/api/file/home', tags: ['File'], summary: 'Get home and favorite directories', query: includeHiddenQuery, responses: { 200: homeResponseSchema } },
   { method: 'get', path: '/api/file/search_subdirs', tags: ['File'], summary: 'Search subdirectories', query: fileSearchSubdirsQuery, responses: { 200: subdirectoryPageSchema, 400: null, 403: null, 404: null } },
@@ -343,6 +349,7 @@ function operationForRoute(route: RouteSpec): Record<string, unknown> {
   return {
     tags: route.tags,
     summary: route.summary,
+    ...(route.description === undefined ? {} : { description: route.description }),
     parameters: [...pathParameters(route.path, route.pathParameterSchemas), ...queryParameters(route.query ?? []), ...queryParameters(route.headers ?? []).map(parameter=>({...parameter,in:'header'}))],
     ...(route.requestBody === undefined ? {} : { requestBody: requestBodyObject(route) }),
     responses: Object.fromEntries(

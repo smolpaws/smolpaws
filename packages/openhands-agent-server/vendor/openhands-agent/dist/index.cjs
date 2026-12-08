@@ -19574,8 +19574,8 @@ var AnthropicMessagesClient = class {
   async complete(messages, tools, options) {
     const context = getLLMCallContext(options?.callContext);
     const body = buildAnthropicMessagesBody(this.profile, messages, tools);
-    const serializedBody = JSON.stringify(body);
-    const raw = await requestWithRecovery(this.apiKey, this.requestOptions, (key, refreshed) => withAttemptDeadline(this.profile, async (deadline) => {
+    let serializedBody = JSON.stringify(body);
+    const request = () => requestWithRecovery(this.apiKey, this.requestOptions, (key, refreshed) => withAttemptDeadline(this.profile, async (deadline) => {
       const headers = buildHeaders(this.profile, key);
       const response = await this.fetchImpl(`${resolveBaseUrl(this.profile)}/v1/messages`, {
         method: "POST",
@@ -19587,13 +19587,54 @@ var AnthropicMessagesClient = class {
       });
       if (!response.ok) {
         const text = await deadline.collect(() => response.text());
+        if (isThinkingBindingRejection(response.status, text)) throw new ThinkingBindingError();
         throwProviderErrorWithMetadata(text, providerResponseError("Anthropic messages", response.status, text), parseAnthropicMetadata);
       }
       return deadline.collect(() => response.json());
     }), this.profile.authType === "api_key");
+    let raw;
+    try {
+      raw = await request();
+    } catch (error) {
+      if (!(error instanceof ThinkingBindingError)) throw error;
+      const repaired = withoutBoundThinking(body);
+      if (repaired === null) throw error;
+      serializedBody = JSON.stringify(repaired);
+      raw = await request();
+    }
     return parseAnthropicMessagesResponse(raw);
   }
 };
+var ThinkingBindingError = class extends LLMBadRequestError {
+  constructor() {
+    super("Anthropic rejected a thinking block bound to a different conversation prefix (HTTP 400).");
+  }
+};
+function isThinkingBindingRejection(status, text) {
+  if (status !== 400) return false;
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  const parsed = zod.z.object({ error: zod.z.object({ type: zod.z.literal("invalid_request_error"), message: zod.z.string() }) }).safeParse(payload);
+  if (!parsed.success) return false;
+  const message2 = parsed.data.error.message;
+  return message2.includes("thinking") && message2.includes("bound to a different conversation");
+}
+function withoutBoundThinking(body) {
+  const messages = body.messages;
+  let changed = false;
+  const repaired = messages.flatMap((message2) => {
+    if (message2.role !== "assistant") return [message2];
+    const content = message2.content.filter((block) => block.type !== "thinking" && block.type !== "redacted_thinking");
+    if (content.length === message2.content.length) return [message2];
+    changed = true;
+    return content.length > 0 ? [{ ...message2, content }] : [];
+  });
+  return changed ? { ...body, messages: repaired } : null;
+}
 async function createAnthropicClientFromProfile(profile, store, options = {}) {
   const apiKey = await getLlmApiKey(
     {
@@ -21652,7 +21693,7 @@ async function isDirectory(path4) {
 // src/subagent/builtin-catalog.ts
 var builtinAgentSource = {
   "repository": "OpenHands/software-agent-sdk",
-  "commit": "5fa4dea24c52fe3ac53fa4e3e67a1376b72189e2",
+  "commit": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
   "factory": "openhands-tools/openhands/tools/preset/default.py::discover_builtin_agents",
   "files": {
     "openhands-tools/openhands/tools/preset/subagents/bash_runner.md": "6485915175e28dadc1371d68448a6371e353491896a4ef5eea0422425f12444c",
@@ -23553,7 +23594,7 @@ function isExecError3(error) {
 
 // src/llm/verified-models.ts
 var VERIFIED_MODELS_PROVENANCE = {
-  "upstream_commit": "5fa4dea24c52fe3ac53fa4e3e67a1376b72189e2",
+  "upstream_commit": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
   "source_sha256": "b4cd26bbba23906a0b9937f7a1aaf8c5589cbf9e0a586972d58c65631402ffe4",
   "litellm_version": "1.93.0",
   "model_map_sha256": "cc1955f7f1cdc2cdd9ebf216e7eebbc90bbb3528b62439327f7e8b893eda7c12",
@@ -23919,8 +23960,8 @@ var VERIFIED_MODELS = {
 
 // src/llm/model-discovery-catalog.ts
 var MODEL_DISCOVERY_PROVENANCE = {
-  "upstream_commit": "5fa4dea24c52fe3ac53fa4e3e67a1376b72189e2",
-  "uv_lock_sha256": "64f012d63f2feeb570102be251d2474def6501b0cf90de085302ed635f41bc7f",
+  "upstream_commit": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
+  "uv_lock_sha256": "e62b05565d1fb465f252913e6e6fe2e699d107e08a0978222654c25a1a07c263",
   "litellm_version": "1.93.0",
   "litellm_sdist_sha256": "140bf215e264c71601bca9c06d2436c5451bb59e1e195ea23fc2d3d87b6929ec",
   "source_sha256": {

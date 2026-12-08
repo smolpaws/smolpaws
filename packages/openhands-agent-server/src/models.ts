@@ -197,7 +197,7 @@ function stripServerOwnedStartFields(request: z.infer<typeof startConversationRe
 
 export const updateConversationRequestSchema = z
   .object({
-    title: z.string().min(1).max(200).optional(),
+    title: z.string().min(1).max(200).refine(title => title.trim().length > 0, 'title must not be blank').optional(),
     tags: z.record(z.string(), z.string()).optional(),
   })
   .strict();
@@ -540,7 +540,8 @@ export const mcpServerPatchSchema = z.object({}).catchall(z.unknown());
 export type McpServer = z.infer<typeof mcpServerSchema>;
 export type McpServerPatch = z.infer<typeof mcpServerPatchSchema>;
 
-export const secretCreateRequestSchema = z.object({ name: z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_]*$/u), value: z.string() }).strict();
+export const secretNameSchema = z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_]*$/u);
+export const secretCreateRequestSchema = z.object({ name: secretNameSchema, value: z.string() }).strict();
 export type SecretCreateRequest = z.infer<typeof secretCreateRequestSchema>;
 export const secretItemResponseSchema = z.object({ name: z.string(), created_at: z.string(), updated_at: z.string(), value: z.string().optional() }).strict();
 export const secretsListResponseSchema = z.object({ secrets: z.array(secretItemResponseSchema.omit({ value: true })) }).strict();

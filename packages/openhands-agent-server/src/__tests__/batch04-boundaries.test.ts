@@ -77,3 +77,23 @@ it('accepts SDK launch additions and rejects overrides without a stored profile 
   expect(() => publicStartConversationRequestSchema.parse({ agent_launch_additions: additions })).toThrow();
   expect(() => publicStartConversationRequestSchema.parse({ agent_profile: { name: 'inline' } })).toThrow();
 });
+
+it('rejects invalid secret names on read, write and delete and documents the 422', async () => {
+  const f = await fixture();
+  try {
+    const path = '/api/settings/secrets/{name}';
+    const routes = (await f.app.inject('/openapi.json')).json().paths;
+    for (const method of ['GET', 'DELETE', 'PUT'] as const) {
+      const put = method === 'PUT';
+      const template = put ? '/api/settings/secrets' : path;
+      const response = await f.app.inject({
+        method, url: template.replace('{name}', '1bad'),
+        ...(put ? { payload: { name: '1bad', value: 'sample' } } : {}),
+      });
+      expect(response.statusCode).toBe(422);
+      const operation = routes[template][method.toLowerCase()];
+      expect(operation.description).toMatch(/422 if/);
+      expect(operation.responses).toHaveProperty('422');
+    }
+  } finally { await f.close(); }
+});

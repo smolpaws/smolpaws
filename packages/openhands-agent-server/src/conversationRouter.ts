@@ -60,8 +60,8 @@ export function registerConversationRoutes(app: FastifyInstance, service: Conver
       return { detail: 'ids is required' };
     }
     if (ids.length >= 100) {
-      reply.status(400);
-      return { detail: 'ids must contain fewer than 100 items' };
+      reply.status(422);
+      return { detail: 'ids must contain at most 99 items' };
     }
     const includeSkills = booleanQuery(query.include_skills);
     const conversations = await service.batchGetConversations(ids);
@@ -158,6 +158,10 @@ export function registerConversationRoutes(app: FastifyInstance, service: Conver
 
   app.post('/api/conversations/:conversation_id/ask_agent', async (request, reply) => {
     parseBody(askAgentRequestSchema, request.body);
+    if (await service.getConversation(param(request, 'conversation_id')) === null) {
+      reply.status(404);
+      return { detail: 'Conversation not found' };
+    }
     return notImplemented(reply, 'ask_agent_not_implemented');
   });
 

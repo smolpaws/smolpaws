@@ -298,9 +298,14 @@ export class ServerStateService {
     return Object.hasOwn(state.agentProfiles, name) ? structuredClone(state.agentProfiles[name]!) : null;
   }
 
-  async getAgentProfileById(id: string): Promise<AgentProfile | null> {
+  async getAgentProfileById(id: string, { rejectUnreadable = false } = {}): Promise<AgentProfile | null> {
     const state = await this.load();
-    return Object.values(state.agentProfiles).find((profile) => profile.id === id) ?? null;
+    const readable = Object.values(state.agentProfiles).find(profile => profile.id === id);
+    if (readable) return readable;
+    if (rejectUnreadable && Object.values(state.unreadableAgentProfiles).some(raw => isPlainObject(raw) && raw.id === id)) {
+      throw new InvalidStoredAgentProfile();
+    }
+    return null;
   }
 
   async saveAgentProfile(payload: unknown): Promise<AgentProfile> {
@@ -568,7 +573,7 @@ function validatePersistedState(value: unknown): PersistedState {
   }
   const settingsValue = value.settings;
   const settings: SettingsResponse = {
-    agent_settings: validateAgentSettings(settingsValue.agent_settings),
+    agent_settings: validateAgentSettings(settingsValue.agent_settings, { persisted: true }),
     conversation_settings: validateConversationSettings(settingsValue.conversation_settings),
     llm_api_key_set: settingsValue.llm_api_key_set === true,
     active_profile_id: nullableString(settingsValue.active_profile_id, 'active_profile_id'),

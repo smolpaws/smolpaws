@@ -81,6 +81,11 @@
       "tracking": "OPENAPI-DEFERRED-001",
       "reason": "Installed-plugin management is not yet ported to the TypeScript server package."
     },
+    "POST /api/conversations/{conversation_id}/children": {
+      "disposition": "DEFERRED",
+      "tracking": "OPENAPI-DEFERRED-001",
+      "reason": "Child launch requires parent configuration inheritance, workspace or worktree selection and a durable parent-child link before admitting the child run."
+    },
     "POST /api/conversations/{conversation_id}/load_plugin": {
       "disposition": "DEFERRED",
       "tracking": "OPENAPI-DEFERRED-001",
