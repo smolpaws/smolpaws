@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { gitProviderRepositoryPageSchema } from '@smolpaws/openhands-agent';
 
 import {
+  conversationCreationFields,
   observabilityMetadataSchema,
   observabilityTagsSchema,
   observabilitySpanNameSchema,
@@ -132,6 +133,7 @@ const openApiStartConversationRequestSchema = z
     title: z.string().nullable().optional(),
     tags: z.record(z.string(), z.string()).default({}),
     worktree: z.boolean().default(false),
+    ...conversationCreationFields,
     secrets: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough();
