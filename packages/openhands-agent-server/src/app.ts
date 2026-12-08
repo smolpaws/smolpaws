@@ -291,7 +291,7 @@ function serverInfo(config: AgentServerConfig) {
     initialized: true,
     conversation_runtime: 'local',
     app_backend_ingress_url: null,
-    capabilities: ['idempotent_conversation_create_v1', 'profile_persona_v1', 'tool_catalog_v1', 'agent_profile_draft_materialize_v1'],
+    capabilities: ['idempotent_conversation_create_v1', 'profile_persona_v1', 'tool_catalog_v1', 'skill_catalog_v1', 'agent_profile_draft_materialize_v1'],
     web_url: config.webUrl ?? null,
   };
 }
