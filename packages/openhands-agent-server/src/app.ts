@@ -128,8 +128,9 @@ export async function createAgentServerApp(options: AgentServerAppOptions = {}):
     ...(options.resolveCondenserProfileSelection === undefined ? {} : { resolveCondenserProfileSelection: options.resolveCondenserProfileSelection }),
   });
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 25 * 1024 * 1024 });
+  const errorLogger = options.errorLogger ?? (options.logger === true ? app.log : defaultErrorLogger);
   const serviceOptions: ConversationServiceOptions = {
-    errorLogger: options.errorLogger ?? (options.logger === true ? app.log : defaultErrorLogger),
+    errorLogger,
     persistenceDir: config.conversationsPath,
     maxConcurrentRuns: options.maxConcurrentRuns ?? config.maxConcurrentRuns,
     initializeOnCreate: options.initializeOnCreate ?? usesProfileAgentFactory,
@@ -196,7 +197,7 @@ export async function createAgentServerApp(options: AgentServerAppOptions = {}):
     }),
   } });
   registerSkillsRoutes(app, { service: skillsCatalogService });
-  registerSocketRoutes(app, { config, conversationService, bashEventService });
+  registerSocketRoutes(app, { config, conversationService, bashEventService, errorLogger });
   registerSessionSocket(app, { config, conversationService });
   app.addHook('onClose', async () => {
     retentionController?.abort();
