@@ -1,9 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { InMemorySecretStore } from '@smolpaws/openhands-agent';
-import { afterEach, describe, expect, it } from 'vitest';
+import { InMemorySecretStore, LaunchStoreError } from '@smolpaws/openhands-agent';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createAgentServerApp } from '../app.js';
 
@@ -14,6 +14,30 @@ afterEach(async () => {
 });
 
 describe('GET /api/settings/secrets agent_profile_id scoping', () => {
+  it('maps an unloadable scoping profile to 400 and a busy profile store to 503', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'scoped-profile-errors-'));
+    cleanupPaths.push(root);
+    const config = { statePath: root, conversationsPath: path.join(root, 'conversations'), workspaceRoot: root };
+    const first = await createAgentServerApp({ config, secretStore: new InMemorySecretStore() });
+    let id: string;
+    try {
+      const created = await first.app.inject({ method: 'POST', url: '/api/agent-profiles', payload: { name: 'scope', llm_profile_ref: 'test' } });
+      expect(created.statusCode).toBe(201);
+      id = created.json<{ id: string }>().id;
+    } finally { await first.app.close(); }
+    const file = path.join(root, 'state.json');
+    const stored = JSON.parse(await readFile(file, 'utf8'));
+    stored.agentProfiles.scope.agent_kind = 'unrecognized';
+    await writeFile(file, JSON.stringify(stored));
+    const { app, serverStateService } = await createAgentServerApp({ config, secretStore: new InMemorySecretStore() });
+    try {
+      const url = `/api/settings/secrets?agent_profile_id=${id}`;
+      expect((await app.inject(url)).statusCode).toBe(400);
+      vi.spyOn(serverStateService, 'getAgentProfileById').mockRejectedValueOnce(new LaunchStoreError('busy', true));
+      expect((await app.inject(url)).statusCode).toBe(503);
+    } finally { await app.close(); }
+  });
+
   it('scopes the secret list to a profile, keeps unscoped profiles unbound, and 404s on a missing profile', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'openhands-server-secret-scope-'));
     cleanupPaths.push(root);

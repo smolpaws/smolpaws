@@ -146,6 +146,14 @@ describe('pinned upstream server behavior', () => {
       expect(inside.statusCode).toBe(200);
       expect(inside.json<{ items: unknown[] }>().items.length).toBeGreaterThan(0);
 
+      const plusTwo = new Date(Date.parse(before) + 2 * 60 * 60 * 1000).toISOString().replace('Z', '+02:00');
+      for (const lower of [before.replace('Z', ''), plusTwo]) {
+        const bounds = new URLSearchParams({ timestamp__gte: lower, timestamp__lt: after.replace('Z', '') });
+        const equivalent = await app.inject(`/api/bash/bash_events/search?${bounds}`);
+        expect(equivalent.json()).toEqual(inside.json());
+      }
+
+
       const outside = await app.inject({
         method: 'GET',
         url: `/api/bash/bash_events/search?timestamp__gte=${encodeURIComponent(after)}`,
@@ -155,6 +163,93 @@ describe('pinned upstream server behavior', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('matches short and fully qualified event kinds but rejects partial module paths', async () => {
+    const { app } = await createTestApp();
+    try {
+      const created = await app.inject({ method: 'POST', url: '/api/conversations', payload: {} });
+      const events = `/api/conversations/${created.json().id}/events`;
+      const sent = await app.inject({ method: 'POST', url: events, payload: { role: 'user', content: 'hello', run: false } });
+      expect(sent.statusCode).toBe(200);
+      for (const [kind, matches] of [
+        ['MessageEvent', 1], ['openhands.sdk.event.llm_convertible.message.MessageEvent', 1],
+        ['message.MessageEvent', 0], ['unknown.MessageEvent', 0],
+      ] as const) {
+        expect((await app.inject(`${events}/count?kind=${kind}&source=user`)).json()).toBe(matches);
+        expect((await app.inject(`${events}/search?kind=${kind}&source=user`)).json().items).toHaveLength(matches);
+      }
+    } finally { await app.close(); }
+  });
+
+  it('rejects a whitespace-only title without changing the saved title', async () => {
+    const { app } = await createTestApp();
+    try {
+      const created = await app.inject({ method: 'POST', url: '/api/conversations', payload: { title: 'saved' } });
+      const url = `/api/conversations/${created.json<{ id: string }>().id}`;
+      for (const title of ['   ', '\t\n']) {
+        expect((await app.inject({ method: 'PATCH', url, payload: { title } })).statusCode).toBe(422);
+      }
+      expect((await app.inject(url)).json().title).toBe('saved');
+    } finally { await app.close(); }
+  });
+
+  it('publishes and enforces the 99-ID limit on repeated conversation query parameters', async () => {
+    const { app } = await createTestApp();
+    try {
+      const ids = new URLSearchParams();
+      const id = '0b8d675b-6e16-4647-a474-47d40669ce95';
+      for (let i = 0; i < 99; i++) ids.append('ids', id);
+      const full = await app.inject(`/api/conversations?${ids}`);
+      expect(full.statusCode).toBe(200);
+      expect(full.json()).toEqual(Array(99).fill(null));
+
+      ids.append('ids', id);
+      const excess = await app.inject(`/api/conversations?${ids}`);
+      expect(excess.statusCode).toBe(422);
+      expect(excess.json().detail).toContain('at most 99 items');
+
+      const schema = (await app.inject('/openapi.json')).json();
+      const operation = schema.paths['/api/conversations'].get;
+      expect(operation.parameters).toContainEqual(expect.objectContaining({
+        name: 'ids', in: 'query', required: true,
+        schema: { type: 'array', items: { type: 'string', format: 'uuid' }, maxItems: 99 },
+      }));
+      expect(operation.responses).toHaveProperty('422');
+    } finally { await app.close(); }
+  });
+
+  it('returns 422 for a 100-ID batch and 404 for an unknown ask_agent conversation', async () => {
+    const { app } = await createTestApp();
+    try {
+      const id = '0b8d675b-6e16-4647-a474-47d40669ce95';
+      const batch = await app.inject({
+        method: 'GET', url: '/api/conversations', headers: { 'content-type': 'application/json' },
+        payload: JSON.stringify(Array.from({ length: 100 }, () => id)),
+      });
+      expect(batch.statusCode).toBe(422);
+      const ask = await app.inject({ method: 'POST', url: `/api/conversations/${id}/ask_agent`, payload: { question: 'hello' } });
+      expect(ask.statusCode).toBe(404);
+    } finally { await app.close(); }
+  });
+
+  it('returns complete stdout across Bash chunks and a cursor only when a matching event follows', async () => {
+    const { app } = await createTestApp();
+    try {
+      const size = 1024 * 1024 + 17;
+      const response = await app.inject({
+        method: 'POST', url: '/api/bash/execute_bash_command',
+        payload: { command: `node -e 'process.stdout.write("x".repeat(${size}))'`, timeout: 10 },
+      });
+      expect(response.statusCode).toBe(200);
+      const { stdout, exit_code, command_id } = response.json();
+      expect(stdout.length).toBe(size);
+      expect(exit_code).toBe(0);
+      // A different command adds files after the only matching final chunk.
+      await app.inject({ method: 'POST', url: '/api/bash/execute_bash_command', payload: { command: 'true', timeout: 5 } });
+      const page = await app.inject(`/api/bash/bash_events/search?command_id__eq=${command_id}&kind__eq=BashOutput&order__gt=0&limit=1`);
+      expect(page.json()).toMatchObject({ items: [{ order: 1 }], next_page_id: null });
+    } finally { await app.close(); }
   });
 
   it('accepts an omitted fork request body', async () => {

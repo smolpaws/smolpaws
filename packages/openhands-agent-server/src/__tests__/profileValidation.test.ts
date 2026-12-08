@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { InMemorySecretStore, messageSchema, type Message } from '@smolpaws/openhands-agent';
+import { InMemorySecretStore, LLMBudgetExceededError, LLMRateLimitError, LLMTimeoutError, messageSchema, type CreateLlmClientOptions, type LLMProfile, type Message, type SecretStore } from '@smolpaws/openhands-agent';
 import { expect, it, vi } from 'vitest';
 import { createAgentServerApp } from '../app.js';
 
@@ -24,5 +24,35 @@ it('preflights with exactly the system instruction then user ping and does not s
     ]);
     expect((await server.app.inject('/api/profiles')).json()).toEqual(before);
     expect((await server.app.inject('/api/profiles/test')).statusCode).toBe(404);
+  } finally { await server.app.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+// PORT: 76055f69 bounds the preflight independently of normal conversation settings.
+it('caps just the validation attempt, permits transient failures, and rejects exhausted quota', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'profile-limits-'));
+  let failure: Error = new LLMRateLimitError();
+  const complete = vi.fn(async () => { throw failure; });
+  const factory = vi.fn(async (profile: LLMProfile, _store: SecretStore, _options?: CreateLlmClientOptions) => ({ profile, complete }));
+  const server = await createAgentServerApp({ secretStore: new InMemorySecretStore(), llmClientFactory: factory,
+    config: { statePath: path.join(root, 'state'), conversationsPath: path.join(root, 'conversations'), bashEventsPath: path.join(root, 'bash'), workspaceRoot: root } });
+  const validate = async (timeoutSeconds: number | null) => {
+    const result = await server.app.inject({ method: 'POST', url: '/api/profiles/check/validate',
+      payload: { llm: { profileId: 'check', providerId: 'openai', model: 'gpt-4o', timeoutSeconds } } });
+    expect(result.statusCode).toBe(200);
+    return result.json();
+  };
+  try {
+    expect(await validate(null)).toEqual({ valid: true, error: null });
+    expect(factory.mock.calls[0]?.[0].timeoutSeconds).toBe(15);
+    failure = new LLMTimeoutError('hard');
+    expect(await validate(3)).toEqual({ valid: true, error: null });
+    expect(factory.mock.calls[1]?.[0].timeoutSeconds).toBe(3);
+    for (const error of [new LLMBudgetExceededError(), new LLMRateLimitError('insufficient_quota', true)]) {
+      failure = error;
+      expect(await validate(300)).toMatchObject({ valid: false, error: { type: error.name } });
+    }
+    expect(factory.mock.calls[2]?.[0].timeoutSeconds).toBe(15);
+    expect(factory.mock.calls.every(([, , options]) => options?.retry?.maxAttempts === 1)).toBe(true);
+    expect(complete).toHaveBeenCalledTimes(4);
   } finally { await server.app.close(); await rm(root, { recursive: true, force: true }); }
 });

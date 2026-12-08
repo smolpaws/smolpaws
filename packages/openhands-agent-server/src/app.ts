@@ -104,9 +104,9 @@ export async function createAgentServerApp(options: AgentServerAppOptions = {}):
   const profileCatalog = () => skillsCatalogService.discoverProfileCatalog();
   const browserAvailable = config.enableBrowser !== false && isToolAvailable(BROWSER_TOOL_NAME);
   const subscriptionAuth = options.subscriptionAuth ?? new OpenAISubscriptionAuth();
-  const llmClientFactory: ProfileLlmClientFactory = (profile, store) => {
+  const llmClientFactory: ProfileLlmClientFactory = (profile, store, clientOptions) => {
     const apiKeyRefreshHook = createManagedLlmKeyRefreshHook(profile);
-    const runtimeOptions = { subscriptionAuth, ...(apiKeyRefreshHook === undefined ? {} : { apiKeyRefreshHook }) };
+    const runtimeOptions = { ...clientOptions, subscriptionAuth, ...(apiKeyRefreshHook === undefined ? {} : { apiKeyRefreshHook }) };
     return (options.llmClientFactory ?? createClientFromProfile)(profile, store, runtimeOptions);
   };
   const usesProfileAgentFactory = options.agentFactory === undefined && options.conversationService === undefined;

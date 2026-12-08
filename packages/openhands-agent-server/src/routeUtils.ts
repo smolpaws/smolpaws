@@ -56,10 +56,11 @@ export function intQuery(value: unknown, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 100) : fallback;
 }
 
-export function dateQuery(value: unknown): Date | null {
+export function dateQuery(value: unknown, naiveTimeZone: 'local' | 'UTC' = 'local'): Date | null {
   const raw = stringQuery(value);
   if (raw === null) return null;
-  const date = new Date(raw);
+  const naiveDateTime = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/iu;
+  const date = new Date(naiveTimeZone === 'UTC' && naiveDateTime.test(raw) ? raw + 'Z' : raw);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 

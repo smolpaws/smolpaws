@@ -822,7 +822,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": 3,
+            "default": 4,
             "minimum": 1,
             "title": "Schema Version",
             "type": "integer"
@@ -1023,11 +1023,6 @@
             "title": "Agent Kind",
             "type": "string"
           },
-          "llm": {
-            "$ref": "#/components/schemas/LLM-Input",
-            "deprecated": true,
-            "description": "Deprecated since v1.51.0 and scheduled for removal in v1.56.0. Ignored and not serialized: the ACP subprocess makes its own model calls and ``acp_model`` is the model identity. Route provider credentials through the conversation secrets channel, keyed by the provider's env var name."
-          },
           "mcp_config": {
             "additionalProperties": {
               "$ref": "#/components/schemas/MCPServer-Input"
@@ -1043,7 +1038,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "minimum": 1,
             "title": "Schema Version",
             "type": "integer"
@@ -1399,6 +1394,7 @@
             "openhands__tools__browser_use__definition__BrowserStopRecordingAction-Output__1": "#/components/schemas/BrowserStopRecordingAction",
             "openhands__tools__browser_use__definition__BrowserSwitchTabAction-Output__1": "#/components/schemas/BrowserSwitchTabAction",
             "openhands__tools__browser_use__definition__BrowserTypeAction-Output__1": "#/components/schemas/BrowserTypeAction",
+            "openhands__tools__child_conversation__definition__StartChildConversationAction-Output__1": "#/components/schemas/StartChildConversationAction",
             "openhands__tools__delegate__definition__DelegateAction-Output__1": "#/components/schemas/DelegateAction",
             "openhands__tools__file_editor__definition__FileEditorAction-Output__1": "#/components/schemas/FileEditorAction",
             "openhands__tools__gemini__edit__definition__EditAction-Output__1": "#/components/schemas/EditAction",
@@ -1484,6 +1480,9 @@
           },
           {
             "$ref": "#/components/schemas/BrowserTypeAction"
+          },
+          {
+            "$ref": "#/components/schemas/StartChildConversationAction"
           },
           {
             "$ref": "#/components/schemas/DelegateAction"
@@ -8424,6 +8423,25 @@
           "modified_time"
         ],
         "title": "FileEntry",
+        "type": "object"
+      },
+      "FileUploadResult": {
+        "properties": {
+          "file_size": {
+            "description": "Number of bytes written to the destination",
+            "title": "File Size",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file_size"
+        ],
+        "title": "FileUploadResult",
         "type": "object"
       },
       "FinishAction": {
@@ -16323,6 +16341,7 @@
             "openhands__sdk__tool__client_tool__ClientToolObservation-Output__1": "#/components/schemas/ClientToolObservation",
             "openhands__tools__ask_oracle__definition__AskOracleObservation-Output__1": "#/components/schemas/AskOracleObservation",
             "openhands__tools__browser_use__definition__BrowserObservation-Output__1": "#/components/schemas/BrowserObservation",
+            "openhands__tools__child_conversation__definition__StartChildConversationObservation-Output__1": "#/components/schemas/StartChildConversationObservation",
             "openhands__tools__delegate__definition__DelegateObservation-Output__1": "#/components/schemas/DelegateObservation",
             "openhands__tools__file_editor__definition__FileEditorObservation-Output__1": "#/components/schemas/FileEditorObservation",
             "openhands__tools__gemini__edit__definition__EditObservation-Output__1": "#/components/schemas/EditObservation",
@@ -16369,6 +16388,9 @@
           },
           {
             "$ref": "#/components/schemas/BrowserObservation"
+          },
+          {
+            "$ref": "#/components/schemas/StartChildConversationObservation"
           },
           {
             "$ref": "#/components/schemas/DelegateObservation"
@@ -16724,7 +16746,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": 3,
+            "default": 4,
             "minimum": 1,
             "title": "Schema Version",
             "type": "integer"
@@ -19903,6 +19925,348 @@
         "title": "SkillsResponse",
         "type": "object"
       },
+      "StartChildConversationAction": {
+        "additionalProperties": false,
+        "description": "Action that starts a child conversation on the parent's backend.",
+        "properties": {
+          "isolation": {
+            "default": "worktree",
+            "description": "'worktree' gives the child its own git worktree and branch when the workspace is a git repository; 'shared' runs it in the same directory.",
+            "enum": [
+              "worktree",
+              "shared"
+            ],
+            "title": "Isolation",
+            "type": "string"
+          },
+          "kind": {
+            "const": "StartChildConversationAction",
+            "title": "Kind",
+            "type": "string"
+          },
+          "task": {
+            "description": "Self-contained brief for the child: the goal, relevant files or paths, constraints, and the expected deliverable. The child cannot see this conversation's history.",
+            "title": "Task",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional short title for the child conversation.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "task",
+          "kind"
+        ],
+        "title": "StartChildConversationAction",
+        "type": "object"
+      },
+      "StartChildConversationObservation": {
+        "additionalProperties": false,
+        "description": "Result of a child conversation launch.",
+        "properties": {
+          "content": {
+            "description": "Content returned from the tool as a list of TextContent/ImageContent objects. When there is an error, it should be written in this field.",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TextContent"
+                },
+                {
+                  "$ref": "#/components/schemas/ImageContent"
+                }
+              ]
+            },
+            "title": "Content",
+            "type": "array"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "is_error": {
+            "default": false,
+            "description": "Whether the observation indicates an error",
+            "title": "Is Error",
+            "type": "boolean"
+          },
+          "isolation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "worktree",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isolation"
+          },
+          "kind": {
+            "const": "StartChildConversationObservation",
+            "title": "Kind",
+            "type": "string"
+          },
+          "parent_conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Conversation Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "StartChildConversationObservation",
+        "type": "object"
+      },
+      "StartChildConversationRequest": {
+        "description": "Payload to start a child conversation on the same backend as its parent.\n\nSent by the ``start_child_conversation`` tool to a child-launch endpoint:\nthe agent-server's ``POST /api/conversations/{id}/children`` by default, or\nan equivalent launcher supplied by the backend hosting the parent.",
+        "properties": {
+          "isolation": {
+            "default": "worktree",
+            "description": "Workspace isolation for the child. 'worktree' runs it in a git worktree carved from the parent's workspace when that workspace is a git repository; 'shared' runs it in the parent's directory. Backends that manage workspaces themselves may ignore this.",
+            "enum": [
+              "worktree",
+              "shared"
+            ],
+            "title": "Isolation",
+            "type": "string"
+          },
+          "task": {
+            "description": "Self-contained brief delivered to the child as its first user message.",
+            "minLength": 1,
+            "title": "Task",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional title for the child conversation.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "title": "StartChildConversationRequest",
+        "type": "object"
+      },
+      "StartChildConversationResponse": {
+        "description": "Result of a child conversation launch, returned to the parent agent.",
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "isolation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "worktree",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Workspace isolation actually applied, when known.",
+            "title": "Isolation"
+          },
+          "parent_conversation_id": {
+            "format": "uuid",
+            "title": "Parent Conversation Id",
+            "type": "string"
+          },
+          "status": {
+            "description": "Initial launch status reported by the backend.",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Link to the child conversation, when the backend knows it.",
+            "title": "Url"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Working directory of the child, when known.",
+            "title": "Workspace"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "parent_conversation_id",
+          "status"
+        ],
+        "title": "StartChildConversationResponse",
+        "type": "object"
+      },
+      "StartChildConversationTool": {
+        "description": "Tool that launches a same-backend child conversation.",
+        "properties": {
+          "action_type": {
+            "title": "Action Type",
+            "type": "string"
+          },
+          "annotations": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/openhands__sdk__tool__tool__ToolAnnotations"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "const": "StartChildConversationTool",
+            "title": "Kind",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          },
+          "observation_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Type"
+          },
+          "title": {
+            "readOnly": true,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "action_type",
+          "kind",
+          "title"
+        ],
+        "title": "StartChildConversationTool",
+        "type": "object"
+      },
       "StartConversationRequest": {
         "description": "Payload to create a new conversation.\n\nExtends :class:`ConversationConfig` with the agent source: a stored Agent\nProfile (``agent_profile_id``), resolved agent settings\n(``agent_settings``), or an ``agent`` built in code. The\nserver turns the source into the conversation's agent at launch; this model\nonly checks that exactly one source is given.\n\nNote: the agent lives here on the *request*, deliberately not on\n``ConversationConfig``. The persisted record (``StoredConversation``) does\nnot carry the agent — its single source of truth is ``ConversationState`` /\n``base_state.json``.",
         "properties": {
@@ -21626,7 +21990,7 @@
                 "type": "null"
               }
             ],
-            "description": "Key used to pseudonymize conversation identifiers. Falls back to a per-process random salt, which keeps pseudonyms stable within a run but unlinkable across runs.",
+            "description": "Key used to pseudonymize conversation identifiers. Falls back to the server's secret key (OH_SECRET_KEY, which defaults to the first session API key), so pseudonyms stay stable and linkable across restarts until that key changes. Only when there is no secret key either is a random key generated per process, which makes pseudonyms unlinkable across runs.",
             "title": "Salt"
           }
         },
@@ -22293,6 +22657,7 @@
             "openhands__tools__browser_use__definition__BrowserSwitchTabTool-Output__1": "#/components/schemas/BrowserSwitchTabTool",
             "openhands__tools__browser_use__definition__BrowserToolSet-Output__1": "#/components/schemas/BrowserToolSet",
             "openhands__tools__browser_use__definition__BrowserTypeTool-Output__1": "#/components/schemas/BrowserTypeTool",
+            "openhands__tools__child_conversation__definition__StartChildConversationTool-Output__1": "#/components/schemas/StartChildConversationTool",
             "openhands__tools__file_editor__definition__FileEditorTool-Output__1": "#/components/schemas/FileEditorTool",
             "openhands__tools__gemini__edit__definition__EditTool-Output__1": "#/components/schemas/EditTool",
             "openhands__tools__gemini__list_directory__definition__ListDirectoryTool-Output__1": "#/components/schemas/ListDirectoryTool",
@@ -22382,6 +22747,9 @@
           },
           {
             "$ref": "#/components/schemas/BrowserTypeTool"
+          },
+          {
+            "$ref": "#/components/schemas/StartChildConversationTool"
           },
           {
             "$ref": "#/components/schemas/FileEditorTool"
@@ -23778,7 +24146,7 @@
   "info": {
     "description": "OpenHands Agent Server - REST/WebSocket interface for OpenHands AI Agent",
     "title": "OpenHands Agent Server",
-    "version": "1.55.1"
+    "version": "1.56.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -25411,7 +25779,7 @@
     },
     "/api/conversations": {
       "get": {
-        "description": "Get a batch of conversations given their ids, returning null for\nany missing item",
+        "description": "Get a batch of up to 99 conversations given their ids, returning null\nfor any missing item",
         "operationId": "batch_get_conversations_api_conversations_get",
         "parameters": [
           {
@@ -25423,6 +25791,7 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "maxItems": 99,
               "title": "Ids",
               "type": "array"
             }
@@ -25910,6 +26279,71 @@
           }
         ],
         "summary": "Ask Agent",
+        "tags": [
+          "Conversations"
+        ]
+      }
+    },
+    "/api/conversations/{conversation_id}/children": {
+      "post": {
+        "description": "Start a child conversation of ``conversation_id`` on this server.\n\nThe child inherits the parent's configuration and workspace (optionally\nisolated in a git worktree), is linked via ``parent_conversation_id`` and\nreceives ``task`` as its first user message. This is the default launcher\nbehind the ``start_child_conversation`` tool.",
+        "operationId": "start_child_conversation_api_conversations__conversation_id__children_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartChildConversationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartChildConversationResponse"
+                }
+              }
+            },
+            "description": "Child conversation created"
+          },
+          "404": {
+            "description": "Parent conversation not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Server conversation run capacity is full"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Start Child Conversation",
         "tags": [
           "Conversations"
         ]
@@ -28574,7 +29008,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Success"
+                  "$ref": "#/components/schemas/FileUploadResult"
                 }
               }
             },
@@ -29555,7 +29989,7 @@
     },
     "/api/file/search_subdirs": {
       "get": {
-        "description": "Search / List immediate subdirectories of `path`.\n\nUsed by the GUI's workspace picker. Symlinks and files are skipped. Hidden\nentries (names starting with '.') are skipped unless ``include_hidden`` is\nTrue. Returns absolute paths so the GUI can use a result directly as\n``workspace.working_dir``.\n\nResults are sorted case-insensitively by name and paginated. ``page_id`` is\nthe ``next_page_id`` returned by the previous page (the lowercase name of\nthe first item to include on the next page).",
+        "description": "Search / List immediate subdirectories of `path`.\n\nUsed by the GUI's workspace picker. Symlinks and files are skipped. Hidden\nentries (names starting with '.') are skipped unless ``include_hidden`` is\nTrue. Returns absolute paths so the GUI can use a result directly as\n``workspace.working_dir``.\n\nResults are sorted case-insensitively by name (ties broken by the exact\nname) and paginated. ``page_id`` is the ``next_page_id`` returned by the\nprevious page (the name of the first item to include on the next page).",
         "operationId": "search_subdirs_api_file_search_subdirs_get",
         "parameters": [
           {
@@ -29673,7 +30107,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Success"
+                  "$ref": "#/components/schemas/FileUploadResult"
                 }
               }
             },
@@ -31818,7 +32252,7 @@
     },
     "/api/profiles/{name}/validate": {
       "post": {
-        "description": "Pre-flight check: fire a minimal LLM completion to catch misconfigurations.\n\nInstantiates the submitted LLM config and sends a 1-token completion to\nsurface errors like invalid model names, missing provider prefixes, bad\nbase URLs, and invalid API keys — *before* the profile is saved.\n\nTransient errors (rate limits, timeouts) are treated as non-blocking: the\nresponse is ``valid=True`` with no error, since those don't indicate a\nmisconfigured profile.",
+        "description": "Pre-flight check: fire a minimal LLM completion to catch misconfigurations.\n\nInstantiates the submitted LLM config and sends a 1-token completion to\nsurface errors like invalid model names, missing provider prefixes, bad\nbase URLs, and invalid API keys — *before* the profile is saved.\n\nThe ping is a single attempt bounded by ``PREFLIGHT_TIMEOUT_SECONDS``\n(or the config's shorter ``timeout``); the config's retry policy is not\nused, so an unreachable endpoint answers at once.\n\nTransient errors (rate limits, timeouts) are treated as non-blocking: the\nresponse is ``valid=True`` with no error, since those don't indicate a\nmisconfigured profile. A 429 that reports an exhausted budget or quota is\nnot transient and fails the validation.",
         "operationId": "validate_profile_api_profiles__name__validate_post",
         "parameters": [
           {
@@ -32265,7 +32699,7 @@
     },
     "/api/settings/secrets/{name}": {
       "delete": {
-        "description": "Delete a custom secret by name.\n\nRaises:\n    HTTPException: 400 if name format is invalid, 404 if secret not found,\n    500 if file is corrupted.",
+        "description": "Delete a custom secret by name.\n\nRaises:\n    HTTPException: 422 if name format is invalid, 404 if secret not found,\n    500 if file is corrupted.",
         "operationId": "delete_secret_api_settings_secrets__name__delete",
         "parameters": [
           {
@@ -32315,7 +32749,7 @@
         ]
       },
       "get": {
-        "description": "Get a single secret value by name.\n\nReturns the raw secret value as plain text. This endpoint is designed\nto be used with LookupSecret for lazy secret resolution.\n\nRaises:\n    HTTPException: 400 if name format is invalid, 404 if secret not found.",
+        "description": "Get a single secret value by name.\n\nReturns the raw secret value as plain text. This endpoint is designed\nto be used with LookupSecret for lazy secret resolution.\n\nRaises:\n    HTTPException: 422 if name format is invalid, 404 if secret not found.",
         "operationId": "get_secret_value_api_settings_secrets__name__get",
         "parameters": [
           {

@@ -81,10 +81,23 @@ export class BashEventService {
   async executeBashCommand(request: ExecuteBashRequest): Promise<BashOutput> {
     const { command, task } = await this.startBashCommand(request);
     await task;
-    const page = await this.searchBashEvents({ commandId: command.id, kind: 'BashOutput' });
-    const output = page.items.at(-1);
-    if (output?.kind === 'BashOutput') return output;
-    return this.saveOutput({ command_id: command.id, order: 0, exit_code: -1, stderr: 'No bash output produced.' });
+    const outputs: BashOutput[] = [];
+    let pageId: string | null = null;
+    do {
+      const page = await this.searchBashEvents({ commandId: command.id, kind: 'BashOutput', pageId });
+      for (const event of page.items) {
+        if (event.kind === 'BashOutput') outputs.push(event);
+      }
+      pageId = page.next_page_id;
+    } while (pageId !== null);
+    outputs.sort((a, b) => a.order - b.order);
+    const final = outputs.at(-1);
+    if (final === undefined) {
+      return bashOutputSchema.parse({ id: randomUUID(), timestamp: new Date().toISOString(), command_id: command.id, order: 0, exit_code: -1 });
+    }
+    return { ...final, exit_code: final.exit_code ?? -1,
+      stdout: outputs.map(event => event.stdout ?? '').join('') || null,
+      stderr: outputs.map(event => event.stderr ?? '').join('') || null };
   }
 
   async getBashEvent(eventId: string): Promise<BashEvent | null> {
@@ -104,10 +117,6 @@ export class BashEventService {
     const items: BashEvent[] = [];
     let next_page_id: string | null = null;
     for (const file of ordered.slice(startIndex)) {
-      if (items.length >= limit) {
-        next_page_id = path.basename(file);
-        break;
-      }
       const event = await this.loadEvent(file);
       if (event === null) continue;
       const eventTimestamp = Date.parse(event.timestamp);
@@ -117,6 +126,10 @@ export class BashEventService {
       if (options.commandId !== undefined && options.commandId !== null && event.kind === 'BashOutput' && event.command_id !== options.commandId) continue;
       if (options.commandId !== undefined && options.commandId !== null && event.kind === 'BashCommand' && event.id !== options.commandId) continue;
       if (options.orderGt !== undefined && options.orderGt !== null && event.kind === 'BashOutput' && event.order <= options.orderGt) continue;
+      if (items.length >= limit) {
+        next_page_id = path.basename(file);
+        break;
+      }
       items.push(event);
     }
     return { items, next_page_id };

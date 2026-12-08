@@ -1,8 +1,8 @@
 {
-  "commit": "5fa4dea24c52fe3ac53fa4e3e67a1376b72189e2",
+  "commit": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
   "compatibilityShim": "openai._models.BaseModel=pydantic.BaseModel (schema-generation import only)",
   "generator": "openhands-agent-server/openhands/agent_server/openapi.py",
   "repository": "OpenHands/software-agent-sdk",
   "schemaVersion": 1,
-  "sha256": "9c2aa28f9ad0e7ce15d6c4296d8490da86e6b29a44a5ae608a2a8994b784ae95"
+  "sha256": "7a2899fe91c56c0149626b2cbbf694eae4444fb902910f1cf1b430266cb11448"
 }

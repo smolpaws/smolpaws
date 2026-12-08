@@ -1616,9 +1616,13 @@
             "name": "ids",
             "in": "query",
             "required": true,
-            "description": "Comma-separated IDs.",
             "schema": {
-              "type": "string"
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "maxItems": 99
             }
           },
           {
@@ -1952,6 +1956,9 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Error"
           }
         }
       },
@@ -7196,6 +7203,7 @@
           "Settings"
         ],
         "summary": "Create or update a keychain-backed secret",
+        "description": "Returns 422 if the secret name or value is invalid.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -7268,6 +7276,7 @@
           "Settings"
         ],
         "summary": "Get redacted secret metadata",
+        "description": "Returns 422 if the secret name is invalid.",
         "parameters": [
           {
             "name": "name",
@@ -7312,6 +7321,9 @@
           },
           "404": {
             "description": "Error"
+          },
+          "422": {
+            "description": "Error"
           }
         }
       },
@@ -7320,6 +7332,7 @@
           "Settings"
         ],
         "summary": "Delete a keychain-backed secret",
+        "description": "Returns 422 if the secret name is invalid.",
         "parameters": [
           {
             "name": "name",
@@ -7353,6 +7366,9 @@
             }
           },
           "404": {
+            "description": "Error"
+          },
+          "422": {
             "description": "Error"
           }
         }
@@ -12070,10 +12086,16 @@
                     "success": {
                       "default": true,
                       "type": "boolean"
+                    },
+                    "file_size": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
-                    "success"
+                    "success",
+                    "file_size"
                   ],
                   "additionalProperties": false
                 }
@@ -12162,10 +12184,16 @@
                     "success": {
                       "default": true,
                       "type": "boolean"
+                    },
+                    "file_size": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
-                    "success"
+                    "success",
+                    "file_size"
                   ],
                   "additionalProperties": false
                 }

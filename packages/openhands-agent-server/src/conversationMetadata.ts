@@ -30,6 +30,20 @@ export function conversationDirectory(stored: StoredConversation, fallbackRoot: 
   return path.join(resolvePersistenceRoot(stored.request.persistence_dir, fallbackRoot), stored.id);
 }
 
+type MetadataChanges = Partial<Pick<StoredConversation, 'title' | 'tags' | 'request' | 'secret_names'>>;
+export type PrepareMetadataUpdate = () => MetadataChanges | Promise<MetadataChanges>;
+
+export async function persistMetadataUpdate(
+  stored: StoredConversation,
+  prepare: PrepareMetadataUpdate,
+  save: (snapshot: StoredConversation) => Promise<void>,
+): Promise<void> {
+  const changes = { ...await prepare(), updated_at: new Date().toISOString() };
+  await save({ ...stored, ...changes });
+  // EventService and ConversationService share this object. Publish only after the save succeeds.
+  Object.assign(stored, changes);
+}
+
 export class ConversationMetadataStore {
   constructor(readonly defaultRoot: string) {}
 

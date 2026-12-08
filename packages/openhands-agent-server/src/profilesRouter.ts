@@ -1,12 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 
-import { messageSchema, redactTextSecrets, textContent, type LLMClient, type LLMProfile, type SecretStore } from '@smolpaws/openhands-agent';
+import { LLMRateLimitError, LLMTimeoutError, messageSchema, redactTextSecrets, textContent, type SecretStore } from '@smolpaws/openhands-agent';
 
 import { llmProfilePayloadSchema, renameProfileRequestSchema, validateProfileRequestSchema } from './models.js';
+import type { ProfileLlmClientFactory } from './profileAgentFactory.js';
 import { param, parseBody } from './routeUtils.js';
 import type { ServerStateService } from './serverState.js';
 
-export type ValidateLlmClientFactory = (profile: LLMProfile, secretStore: SecretStore) => Promise<LLMClient>;
+export type ValidateLlmClientFactory = ProfileLlmClientFactory;
+
+const VALIDATION_TIMEOUT_SECONDS = 15;
 
 export function registerProfileRoutes(app: FastifyInstance, state: ServerStateService, llmClientFactory: ValidateLlmClientFactory, secretStore: SecretStore): void {
   app.get('/api/profiles', async () => state.listProfiles());
@@ -58,13 +61,18 @@ export function registerProfileRoutes(app: FastifyInstance, state: ServerStateSe
   app.post('/api/profiles/:name/validate', async (request) => {
     const { llm } = parseBody(validateProfileRequestSchema, request.body);
     try {
-      const client = await llmClientFactory(llmProfilePayloadSchema.parse(llm), secretStore);
+      const profile = llmProfilePayloadSchema.parse(llm);
+      const timeoutSeconds = Math.min(profile.timeoutSeconds ?? VALIDATION_TIMEOUT_SECONDS, VALIDATION_TIMEOUT_SECONDS);
+      const client = await llmClientFactory({ ...profile, timeoutSeconds }, secretStore, { retry: { maxAttempts: 1 } });
       await client.complete([
         messageSchema.parse({ role: 'system', content: [textContent('Reply with one token.')] }),
         messageSchema.parse({ role: 'user', content: [textContent('ping')] }),
       ]);
       return { valid: true, error: null };
     } catch (error) {
+      if (error instanceof LLMTimeoutError || (error instanceof LLMRateLimitError && !error.quotaExhausted)) {
+        return { valid: true, error: null };
+      }
       const message = error instanceof Error ? error.message : String(error);
       return { valid: false, error: { type: errorName(error), message: redactTextSecrets(message) } };
     }
