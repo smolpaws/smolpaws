@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "repository": "OpenHands/software-agent-sdk",
+  "from": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
+  "to": "9cb22f553b6cf0de2475563916eead4089b8a6c0",
+  "inventorySha256": "b6b2979dcb867859399184f2456fd0d403aef67e9ce03d9885491403192e484e",
+  "items": {
+    "0996c33916c2a977ea9fe38deee660ff0e1389f2:server": {
+      "disposition": "PORT",
+      "reason": "List the public and user skills available to a profile through GET /api/skills/catalog, using launch discovery for ordering, shadowing and origin. Advertise skill_catalog_v1. Pass the requested ref through the injected catalog adapter so branch updates continue to refresh.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/skillsAppIntegration.test.ts",
+        "src/__tests__/skillsService.test.ts"
+      ]
+    },
+    "77c6ee584101b929fbb50b7b09a66d3a5a0a1053:server": {
+      "disposition": "PORT",
+      "reason": "Expose runtime preferences and validated create options. The fixed local server lists no selectable alternatives and rejects Docker requests. A new managed-worktree start returns 422 before provisioning or profile resolution, while same-ID worktree retries retain the existing conversation. Docker and managed-worktree provisioning remain tracked by smolpaws-09ou.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/runtimeSelection.test.ts"
+      ]
+    },
+    "86f6d5e294ec967dbfd58878df237fef835f2957:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "The Python freezer bundles plugin-format schema files for PyInstaller. The native npm package does not use this bundle.",
+      "policy": null,
+      "tracking": [],
+      "evidence": []
+    },
+    "3e208f61aacaf0a29910b8a3b5ff2f836375b925:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "Two Python example docstrings correct their invocation paths. The package has separate TypeScript examples.",
+      "policy": null,
+      "tracking": [],
+      "evidence": []
+    },
+    "b2c9aff66f3c28fd573fed810f70a15c989b5efb:server": {
+      "disposition": "DEFERRED",
+      "reason": "The changed server test requires POST /api/plugins/install to map an unavailable ref to a generic 400. Revisit when the plugin installer is ported. Supported Git-backed skills already use the re-vendored resolver.",
+      "policy": null,
+      "tracking": [
+        "OPENAPI-DEFERRED-001"
+      ],
+      "evidence": []
+    },
+    "0cb9cc5b07bb0d6c67f9cbff3e5ca45fdd3d1b4d:server": {
+      "disposition": "PORT",
+      "reason": "When event message processing fails, send a bounded error frame and log the safe diagnostic after delivery. If sending the error fails, close and release the subscription without logging the send exception. A successful delivery leaves the next message usable.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/app.test.ts"
+      ]
+    },
+    "7846e9896b6e7fad4f86be8ba63ae306df817673:server": {
+      "disposition": "PORT",
+      "reason": "Validate and retain the remote SDK's nullable custom title prompt on conversation creation. The native text fallback cannot render title prompts. Applying a stored prompt on an automatic LLM title call depends on openhands-agent-wlw.10.",
+      "policy": null,
+      "tracking": [],
+      "evidence": [
+        "src/__tests__/remoteSdkContract.test.ts"
+      ]
+    },
+    "6dcca6bb89a70fa1fccbf4e390196cdfc593442b:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "Python attaches a done callback to a thread-pool future so event-emission failures reach its event loop. Native EventService awaits persistence and publication, and PubSub observes rejected subscriber promises. No Python executor future crosses this boundary.",
+      "policy": null,
+      "tracking": [],
+      "evidence": []
+    },
+    "53757a33283d8d412189421b852640b83a8868cf:server": {
+      "disposition": "DEVIATION",
+      "reason": "Python rotates Fernet keys and guards writes to its encrypted on-disk stores. Native profiles and conversations persist references backed by the SDK SecretStore.",
+      "policy": "DEV-SERVER-003",
+      "tracking": [],
+      "evidence": []
+    },
+    "6cb7424c0bbffde8d6133e65dd161b77ce15d7fd:server": {
+      "disposition": "DEFERRED",
+      "reason": "Hybrid Docker routing now normalizes UUIDs for HTTP and event/session sockets and falls back to local catalog reads. Revisit the normalized lookups when the server implements hybrid dispatch.",
+      "policy": null,
+      "tracking": [
+        "smolpaws-09ou"
+      ],
+      "evidence": []
+    },
+    "9cb22f553b6cf0de2475563916eead4089b8a6c0:server": {
+      "disposition": "NO_TARGET_CHANGE",
+      "reason": "Python packaging and its workspace lock advance the release version. npm package versioning is independent and the generated oracle records the Python revision.",
+      "policy": null,
+      "tracking": [],
+      "evidence": []
+    }
+  }
+}
