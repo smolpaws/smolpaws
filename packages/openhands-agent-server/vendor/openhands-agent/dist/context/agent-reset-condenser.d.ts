@@ -6,6 +6,7 @@ export declare class AgentResetCondenser implements Condenser {
     constructor(options?: {
         readonly warningThresholds?: readonly number[];
     });
+    getLLM(): null;
     condense(view: View): View;
     handlesCondensationRequests(): boolean;
 }

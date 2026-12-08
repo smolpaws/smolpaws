@@ -1,10 +1,10 @@
 export declare const PROMPT_CACHE_KEY_PROVENANCE: {
-    readonly upstream_commit: "33d8aa29c3078d074799e2fbf5e847aeb2d71360";
+    readonly upstream_commit: "9cb22f553b6cf0de2475563916eead4089b8a6c0";
     readonly source_sha256: {
         readonly "openhands-sdk/openhands/sdk/llm/utils/model_features.py": "1e65b47f76adf084168e7fdde6f1454fdf7e0f171abfeda77a70f4d8e2521524";
         readonly "openhands-sdk/openhands/sdk/llm/utils/verified_models.py": "b4cd26bbba23906a0b9937f7a1aaf8c5589cbf9e0a586972d58c65631402ffe4";
         readonly "tests/sdk/llm/test_model_features.py": "0a0ca27019b38b65fd7e6c4189707301abb83aa38d37d2545ec3f7fc52f2cdfe";
-        readonly "uv.lock": "e62b05565d1fb465f252913e6e6fe2e699d107e08a0978222654c25a1a07c263";
+        readonly "uv.lock": "e8e0701196c3167f1aa66b4f1f991965a23c39ef0caaf9ba1a6602ee8c2140d5";
     };
     readonly unavailable_optional_modules: readonly ["botocore"];
     readonly litellm_version: "1.93.0";

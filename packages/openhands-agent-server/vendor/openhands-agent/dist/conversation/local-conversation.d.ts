@@ -1,5 +1,6 @@
-import { type ConversationObservabilityOptions } from '../observability/index.js';
+import { type RootSpan, type ConversationObservabilityOptions } from '../observability/index.js';
 import type { WorkspaceCompletionRegistration } from '../workspace/completion-callback.js';
+import { ConversationLifecycle } from './lifecycle.js';
 import { type Event } from '../event/index.js';
 import { type FileStore } from '../io/index.js';
 import { type LLMCallContext } from '../llm/call-context.js';
@@ -21,10 +22,9 @@ export interface LocalConversationOptions extends ConversationObservabilityOptio
     /** Runs before the first step and after each fully persisted step, including finish. */
     readonly onStepBoundary?: AgentStepBoundary;
 }
-export declare class LocalConversation {
-    private readonly rootSpan;
-    private readonly workspace;
-    private closed;
+export declare class LocalConversation extends ConversationLifecycle {
+    protected readonly rootSpan: RootSpan | null;
+    protected readonly workspace: WorkspaceCompletionRegistration | undefined;
     private activeAgent;
     private readonly onStepBoundary;
     private runInProgress;
@@ -39,7 +39,6 @@ export declare class LocalConversation {
     readonly conversationId: string;
     private readonly callContext;
     constructor(options: LocalConversationOptions);
-    close(): void;
     getLLMCallContext(): LLMCallContext;
     sendMessage(text: string): Event;
     sendMessageAsync(text: string): Promise<Event>;
