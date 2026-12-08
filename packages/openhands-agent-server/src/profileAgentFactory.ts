@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {
-  AgentContext, ResolvedLaunch, createClientFromProfile, finalizeLaunch, llmProfileSchema,
+  AGENT_SETTINGS_SCHEMA_VERSION, AgentContext, ResolvedLaunch, createClientFromProfile, finalizeLaunch, llmProfileSchema,
   toolSpecSchema, validateAgentSettings,
   type CreateLlmClientOptions, type LLMClient, type LLMProfile, type MetaProfileStore,
   type SecretStore, type ToolDefinition,
@@ -37,6 +37,23 @@ interface ProfileAgentFactoryOptions {
 export function launchAdditionsSuffix(request: StartConversationRequest): string | null {
   const text = request.agent_launch_additions?.system_message_suffix_append?.trim() ?? '';
   return text.length > 0 ? text : null;
+}
+
+export function restoreProfileStartRequest(request: StartConversationRequest): StartConversationRequest {
+  const saved = request.agent ?? request.agent_settings;
+  if (saved === null || saved === undefined) return request;
+  if (request.agent_settings === undefined && typeof saved === 'object'
+    && 'schema_version' in saved && saved.schema_version === AGENT_SETTINGS_SCHEMA_VERSION) return request;
+
+  const restored = { ...request, agent: saved };
+  delete restored.agent_settings;
+  try {
+    restored.agent = validateAgentSettings(saved, { persisted: true });
+  } catch {
+    // A malformed agent must fail its own run, without blocking other conversations at startup.
+    // Keep it as the explicit agent so the factory cannot silently substitute the server defaults.
+  }
+  return restored;
 }
 
 export function createProfileAgentFactory(options: ProfileAgentFactoryOptions): AgentFactory {

@@ -69,7 +69,7 @@
     },
     "76055f697a5e9295252e0d54ab4ea822946e5c54:server": {
       "disposition": "PORT",
-      "reason": "Limit profile validation to a bounded primary-model attempt with provider retries disabled and report quota exhaustion as invalid. Preserve managed authentication renewal and subscription credential handling.",
+      "reason": "Limit profile validation to a bounded primary-model attempt with provider retries disabled and report quota exhaustion as invalid. As in Python, a preflight timeout is transient and returns valid: true. Preserve managed authentication renewal and subscription credential handling.",
       "policy": null,
       "tracking": [],
       "evidence": [
@@ -202,7 +202,7 @@
     },
     "1396fa7ff6510a28fe9587b1708376f23507cd5b:server": {
       "disposition": "PORT",
-      "reason": "A stored scoping profile whose identity survives malformed content yields 400. A busy profile store yields 503. Unknown IDs still yield 404.",
+      "reason": "A stored scoping profile whose identity survives malformed content yields 400. A busy secret-metadata or profile read yields 503. Unknown scoping IDs and unreadable launch IDs keep their 404 responses.",
       "policy": null,
       "tracking": [],
       "evidence": [
@@ -438,11 +438,12 @@
     },
     "33d8aa29c3078d074799e2fbf5e847aeb2d71360:server": {
       "disposition": "PORT",
-      "reason": "Load durable agent settings using the SDK persisted-data migration. Public settings and profile requests retain strict validation of removed legacy switches.",
+      "reason": "Load durable settings and native conversation agent snapshots through the persisted-data migration. Restarted conversations resume their existing history and saved profile through both historical request fields. Fresh HTTP settings stay strict and custom factories retain their original agent payload.",
       "policy": null,
       "tracking": [],
       "evidence": [
-        "src/__tests__/serverState.test.ts"
+        "src/__tests__/serverState.test.ts",
+        "src/__tests__/profileSwitch.test.ts"
       ]
     }
   }

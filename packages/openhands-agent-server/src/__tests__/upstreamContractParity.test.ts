@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Agent,
   FinishTool,
@@ -130,6 +130,8 @@ describe('pinned upstream server behavior', () => {
   it('filters bash events by the pinned timestamp query names', async () => {
     const { app } = await createTestApp();
     try {
+      vi.stubEnv('TZ', 'America/New_York');
+      expect(new Date('2024-01-15T10:00:00').getTimezoneOffset()).toBe(300);
       const before = new Date(Date.now() - 1_000).toISOString();
       const bash = await app.inject({
         method: 'POST',
@@ -161,6 +163,7 @@ describe('pinned upstream server behavior', () => {
       expect(outside.statusCode).toBe(200);
       expect(outside.json<{ items: unknown[] }>().items).toEqual([]);
     } finally {
+      vi.unstubAllEnvs();
       await app.close();
     }
   });

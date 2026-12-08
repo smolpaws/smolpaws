@@ -31,6 +31,7 @@ export interface ConversationServiceOptions {
   readonly observability?: ObservabilityRuntime;
   readonly errorLogger?: ErrorLogger;
   readonly agentFactory?: AgentFactory;
+  readonly restoreRequest?: (request: StartConversationRequest) => StartConversationRequest;
   readonly getDefaultAgentSettings?: EventServiceOptions['getDefaultAgentSettings'];
   readonly persistenceDir?: string;
   readonly secretStore?: SecretStore;
@@ -373,6 +374,7 @@ export class ConversationService {
           if (error instanceof ConversationLeaseHeldError) continue;
           throw error;
         }
+        if (this.options.restoreRequest !== undefined) stored.request = this.options.restoreRequest(stored.request);
         const service = new EventService(this.eventServiceOptions(stored));
         try {
           // The lease establishes that no other server owns execution. Repair only

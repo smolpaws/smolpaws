@@ -7193,7 +7193,13 @@
               }
             }
           },
+          "400": {
+            "description": "Error"
+          },
           "404": {
+            "description": "Error"
+          },
+          "503": {
             "description": "Error"
           }
         }

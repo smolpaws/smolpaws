@@ -33,6 +33,20 @@ describe('GET /api/settings/secrets agent_profile_id scoping', () => {
     try {
       const url = `/api/settings/secrets?agent_profile_id=${id}`;
       expect((await app.inject(url)).statusCode).toBe(400);
+      const launch = await app.inject({ method: 'POST', url: '/api/conversations', payload: { agent_profile_id: id } });
+      expect(launch.statusCode).toBe(404);
+      expect(launch.json().detail).toMatchObject({ code: 'agent_profile_not_found' });
+
+      const spec = (await app.inject('/openapi.json')).json();
+      const responses = spec.paths['/api/settings/secrets'].get.responses;
+      expect(responses).toHaveProperty('400');
+      expect(responses).toHaveProperty('503');
+
+      vi.spyOn(serverStateService, 'listSecrets').mockRejectedValueOnce(Object.assign(new Error('private backend detail'), { code: 'EBUSY' }));
+      const busy = await app.inject(url);
+      expect(busy.statusCode).toBe(503);
+      expect(busy.json()).toEqual({ detail: 'Profile store is busy. Please retry.' });
+
       vi.spyOn(serverStateService, 'getAgentProfileById').mockRejectedValueOnce(new LaunchStoreError('busy', true));
       expect((await app.inject(url)).statusCode).toBe(503);
     } finally { await app.close(); }

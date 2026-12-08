@@ -22,7 +22,7 @@ import { registerLlmRoutes } from './llmRouter.js';
 import { registerMetaProfileRoutes } from './metaProfilesRouter.js';
 import { createManagedLlmKeyRefreshHook } from './managedLlmKey.js';
 import { generateOpenApiSchema } from './openapi.js';
-import { createProfileAgentFactory, prepareProfileStartRequest, type ProfileContextConfigurator, type ProfileLlmClientFactory, type ProfileToolConfigurator } from './profileAgentFactory.js';
+import { createProfileAgentFactory, prepareProfileStartRequest, restoreProfileStartRequest, type ProfileContextConfigurator, type ProfileLlmClientFactory, type ProfileToolConfigurator } from './profileAgentFactory.js';
 import { registerProfileRoutes } from './profilesRouter.js';
 import { registerBashRoutes } from './bashRouter.js';
 import { McpServerNotFoundError, ServerStateService } from './serverState.js';
@@ -137,7 +137,7 @@ export async function createAgentServerApp(options: AgentServerAppOptions = {}):
     secretStore,
     agentFactory,
     ...(usesProfileAgentFactory
-      ? { getDefaultAgentSettings: () => serverStateService.agentSettings() }
+      ? { getDefaultAgentSettings: () => serverStateService.agentSettings(), restoreRequest: restoreProfileStartRequest }
       : options.getDefaultAgentSettings === undefined ? {} : { getDefaultAgentSettings: options.getDefaultAgentSettings }),
     ...(usesProfileAgentFactory ? { profileRuntime: {
       getProfile: (name: string) => serverStateService.getProfile(name),

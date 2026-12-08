@@ -298,11 +298,11 @@ export class ServerStateService {
     return Object.hasOwn(state.agentProfiles, name) ? structuredClone(state.agentProfiles[name]!) : null;
   }
 
-  async getAgentProfileById(id: string): Promise<AgentProfile | null> {
+  async getAgentProfileById(id: string, { rejectUnreadable = false } = {}): Promise<AgentProfile | null> {
     const state = await this.load();
     const readable = Object.values(state.agentProfiles).find(profile => profile.id === id);
     if (readable) return readable;
-    if (Object.values(state.unreadableAgentProfiles).some(raw => isPlainObject(raw) && raw.id === id)) {
+    if (rejectUnreadable && Object.values(state.unreadableAgentProfiles).some(raw => isPlainObject(raw) && raw.id === id)) {
       throw new InvalidStoredAgentProfile();
     }
     return null;
