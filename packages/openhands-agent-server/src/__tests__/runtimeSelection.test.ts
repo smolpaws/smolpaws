@@ -76,6 +76,8 @@ it('validates incoming and prepared service requests before storing a conversati
     { ...local, worktree: true },
     { ...local, worktree_options: { base: 'ref' } },
     { ...local, container: { cpus: 0.001 } },
+    // The historical storage schema can still load a prompt written before the limit existed.
+    startConversationRequestSchema.parse({ ...local, prompt: 'x'.repeat(2001) }),
   ];
   for (const invalid of unsupported) {
     const prepare = vi.fn(() => local);

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   agentLaunchAdditionsSchema as sdkAgentLaunchAdditionsSchema,
   contentSchema,
+  titleGenerationPromptSchema,
   conversationContainerOptionsSchema,
   conversationRuntimeSchema,
   conversationWorktreeOptionsSchema,
@@ -151,6 +152,7 @@ export type ResolvedLaunchSnapshot = z.infer<typeof resolvedLaunchSnapshotSchema
 const stagedLaunchSourceSchema = z.object({ kind: z.literal('missing_condenser_ref') }).strict();
 
 export const conversationCreationFields = {
+  prompt: titleGenerationPromptSchema,
   conversation_runtime: conversationRuntimeSchema.nullish(),
   container: conversationContainerOptionsSchema.nullish(),
   worktree_options: conversationWorktreeOptionsSchema.nullish(),
