@@ -1844,6 +1844,8 @@ export type ResumeTranscriptEvent = z.infer<typeof resumeTranscriptEventSchema>;
 export type LLMConvertibleEvent = z.infer<typeof llmConvertibleEventSchema>;
 export { AGENT_OUTCOME, classifyError, errorClassificationSchema, failureActionSchema, failureKindSchema, } from './error-classification.js';
 export type { ErrorClassification, FailureAction, FailureKind } from './error-classification.js';
+/** Read an action's user-facing message without adding derived data to the wire event. */
+export declare function getActionMessage(event: ActionEvent): string | null;
 export declare function isMessageEvent(event: unknown): event is MessageEvent;
 export declare function isConversationStateUpdateEvent(event: unknown): event is ConversationStateUpdateEvent;
 export declare function isAcpPatchEdit(event: ACPToolCallEvent): boolean;

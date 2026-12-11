@@ -1,7 +1,6 @@
 {
   "schemaVersion": 1,
   "repository": "OpenHands/software-agent-sdk",
-  "commit": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
   "targets": {
     "sdk": {
       "sourcePrefixes": [
@@ -445,5 +444,6 @@
         "openhands-agent-server/openhands/agent_server/conversation_router.py"
       ]
     }
-  ]
+  ],
+  "commit": "9cb22f553b6cf0de2475563916eead4089b8a6c0"
 }

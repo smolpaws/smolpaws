@@ -537,7 +537,7 @@ function defaultState(): PersistedState {
     unreadableAgentProfiles: {},
     settings: {
       agent_settings: defaultAgentSettings(profile.profileId),
-      conversation_settings: { schema_version: 1, max_iterations: 500, observability_metadata: null, observability_tags: null },
+      conversation_settings: validateConversationSettings({}),
       llm_api_key_set: false,
       active_profile_id: profile.profileId,
       active_agent_profile_id: null,

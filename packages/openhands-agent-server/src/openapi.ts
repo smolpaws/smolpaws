@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { gitProviderRepositoryPageSchema } from '@smolpaws/openhands-agent';
 
 import {
+  conversationCreationFields,
   observabilityMetadataSchema,
   observabilityTagsSchema,
   observabilitySpanNameSchema,
@@ -55,6 +56,7 @@ import {
   settingsSchemaResponseSchema,
   settingsUpdateRequestSchema,
   skillsRequestSchema,
+  skillCatalogResponseSchema,
   skillsResponseSchema,
   syncResponseSchema,
   uninstallSkillResponseSchema,
@@ -131,6 +133,7 @@ const openApiStartConversationRequestSchema = z
     title: z.string().nullable().optional(),
     tags: z.record(z.string(), z.string()).default({}),
     worktree: z.boolean().default(false),
+    ...conversationCreationFields,
     secrets: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough();
@@ -291,6 +294,7 @@ export const routeSpecs = [
   { method: 'post', path: '/api/agent-profiles/{name}/materialize', tags: ['Agent Profiles'], summary: 'Materialize agent profile diagnostics', requestBody:z.object({profile:z.record(z.string(),z.unknown()).nullable().optional()}).strict(), requestBodyRequired:false, responses: { 200: agentProfileDiagnosticsSchema, 404: null, 422: null, 500: null, 503: null } },
 
   { method: 'post', path: '/api/skills', tags: ['Skills'], summary: 'Load available skills', requestBody: skillsRequestSchema, responses: { 200: skillsResponseSchema } },
+  { method: 'get', path: '/api/skills/catalog', tags: ['Skills'], summary: 'List skills available to profile launches', responses: { 200: skillCatalogResponseSchema } },
   { method: 'post', path: '/api/skills/sync', tags: ['Skills'], summary: 'Sync public skills cache', responses: { 200: syncResponseSchema } },
   { method: 'post', path: '/api/skills/install', tags: ['Skills'], summary: 'Install local skill', requestBody: installSkillRequestSchema, responses: { 200: installedSkillResponseSchema, 400: null, 409: null, 422: null } },
   { method: 'get', path: '/api/skills/installed', tags: ['Skills'], summary: 'List installed skills', responses: { 200: installedSkillsListResponseSchema } },

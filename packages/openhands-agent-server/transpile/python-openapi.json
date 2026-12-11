@@ -6653,6 +6653,46 @@
         "title": "ConfirmRisky",
         "type": "object"
       },
+      "ConversationContainerOptions": {
+        "additionalProperties": false,
+        "description": "Resources for a conversation's container.\n\nOnly the Docker runtime applies them, when it creates the conversation's\ncontainer; a local conversation ignores them. An unset field keeps the\nserver's configured limit; a set one replaces it and is not capped by it.",
+        "properties": {
+          "browser": {
+            "default": true,
+            "description": "False turns the browser off. True cannot turn it on for an image without one.",
+            "title": "Browser",
+            "type": "boolean"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "minimum": 0.01,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Number of CPUs the container may use (`docker run --cpus`); replaces the server's limit and is not capped by it.",
+            "title": "Cpus"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "pattern": "^\\d+(\\.\\d+)? ?[kKmMgGtTpP]?[iI]?[bB]?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Container memory limit in `docker run --memory` syntax; replaces the server's limit and is not capped by it.",
+            "title": "Memory"
+          }
+        },
+        "title": "ConversationContainerOptions",
+        "type": "object"
+      },
       "ConversationErrorEvent": {
         "additionalProperties": false,
         "description": "Conversation-level failure that is NOT sent back to the LLM.\n\nThis event is emitted by the conversation runtime when an unexpected\nexception bubbles up and prevents the run loop from continuing. It is\nintended for client applications (e.g., UIs) to present a top-level error\nstate, and for orchestration to react. It is not an observation and it is\nnot LLM-convertible.\n\nDifferences from AgentErrorEvent:\n- Not tied to any tool_name/tool_call_id (AgentErrorEvent is a tool\n  observation).\n- Typically source='environment' and the run loop moves to an ERROR state,\n  while AgentErrorEvent has source='agent' and the conversation can\n  continue.",
@@ -7203,6 +7243,45 @@
       },
       "ConversationStats": {
         "additionalProperties": true,
+        "type": "object"
+      },
+      "ConversationWorktreeOptions": {
+        "additionalProperties": false,
+        "description": "How the server creates a conversation's worktree (``worktree=True``).",
+        "properties": {
+          "base": {
+            "default": "default_branch",
+            "description": "What the worktree branches from; `ref` uses `ref`.",
+            "enum": [
+              "default_branch",
+              "head",
+              "ref"
+            ],
+            "title": "Base",
+            "type": "string"
+          },
+          "branch_prefix": {
+            "default": "openhands/",
+            "description": "Start of the worktree's branch name; the conversation id ends it.",
+            "pattern": "^([A-Za-z0-9][A-Za-z0-9._/-]*)?$",
+            "title": "Branch Prefix",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Branch, tag or commit to branch from when `base` is `ref`.",
+            "title": "Ref"
+          }
+        },
+        "title": "ConversationWorktreeOptions",
         "type": "object"
       },
       "CriticBase-Input": {
@@ -9922,6 +10001,23 @@
             ],
             "description": "Override the conversation-step concurrency limit.",
             "title": "Max Concurrent Runs"
+          },
+          "previous_secret_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "password",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Earlier values of secret_key (or of the first session_api_key it falls back to), used only to decrypt values saved under them; they are re-encrypted under the current key when next saved.",
+            "title": "Previous Secret Keys"
           },
           "secret_key": {
             "anyOf": [
@@ -19703,6 +19799,101 @@
         "title": "Skill",
         "type": "object"
       },
+      "SkillCatalogEntry": {
+        "description": "A skill an Agent Profile launch can load.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "disable_model_invocation": {
+            "default": false,
+            "title": "Disable Model Invocation",
+            "type": "boolean"
+          },
+          "is_agentskills_format": {
+            "default": false,
+            "title": "Is Agentskills Format",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "description": "`public`: the public extensions catalog. `user`: the user's own skills, including marketplace installs.",
+            "enum": [
+              "public",
+              "user"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Triggers",
+            "type": "array"
+          },
+          "type": {
+            "enum": [
+              "repo",
+              "knowledge",
+              "agentskills"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "content",
+          "origin"
+        ],
+        "title": "SkillCatalogEntry",
+        "type": "object"
+      },
+      "SkillCatalogResponse": {
+        "description": "Response for ``GET /api/skills/catalog``.",
+        "properties": {
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillCatalogEntry"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills"
+        ],
+        "title": "SkillCatalogResponse",
+        "type": "object"
+      },
       "SkillInfo": {
         "description": "Lightweight representation of a skill's essential information.\n\nThis class provides a standardized, serializable format for skill metadata\nthat can be used across different components of the system.",
         "properties": {
@@ -20339,6 +20530,17 @@
             },
             "description": "Controls when the conversation will prompt the user before continuing. Defaults to never."
           },
+          "container": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationContainerOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Resources for the conversation's container (Docker runtime)."
+          },
           "conversation_id": {
             "anyOf": [
               {
@@ -20351,6 +20553,22 @@
             ],
             "description": "Optional conversation ID. If not provided, a random UUID will be generated.",
             "title": "Conversation Id"
+          },
+          "conversation_runtime": {
+            "anyOf": [
+              {
+                "enum": [
+                  "local",
+                  "docker"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Runtime that executes this conversation. Unset uses the server's configured `conversation_runtime`; another value is only accepted when the server lists it in `available_conversation_runtimes`.",
+            "title": "Conversation Runtime"
           },
           "hook_config": {
             "anyOf": [
@@ -20443,6 +20661,19 @@
             "description": "List of plugins to load for this conversation. Plugins are loaded and their skills/MCP config are merged into the agent. Hooks are extracted and stored for runtime execution.",
             "title": "Plugins"
           },
+          "prompt": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional prompt that replaces the default title-generation user message. Use {conversation_content} to place the first user message and {max_length} to place the title length limit. If the conversation placeholder is omitted, the message is appended automatically. Empty or unset values use the default prompt.",
+            "title": "Prompt"
+          },
           "secrets": {
             "additionalProperties": {
               "$ref": "#/components/schemas/SecretSource-Input"
@@ -20523,6 +20754,17 @@
             "description": "If true and the workspace is already inside a git repository, create a dedicated git worktree for this conversation under `/tmp/conversation-worktrees/<conversation_id>/<project_name>`.",
             "title": "Worktree",
             "type": "boolean"
+          },
+          "worktree_options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationWorktreeOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the worktree is created (`worktree=True`); unset: defaults."
           }
         },
         "required": [
@@ -24146,7 +24388,7 @@
   "info": {
     "description": "OpenHands Agent Server - REST/WebSocket interface for OpenHands AI Agent",
     "title": "OpenHands Agent Server",
-    "version": "1.56.0"
+    "version": "1.57.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -32835,6 +33077,33 @@
           }
         ],
         "summary": "Get Skills",
+        "tags": [
+          "Skills"
+        ]
+      }
+    },
+    "/api/skills/catalog": {
+      "get": {
+        "description": "List the skills an Agent Profile launch can load.\n\nA profile's ``public_skills`` and ``disabled_skills`` select from exactly\nthis list. Project skills load only when a conversation opens its\nworkspace, so they are not listed.",
+        "operationId": "get_skill_catalog_api_skills_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillCatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get Skill Catalog",
         "tags": [
           "Skills"
         ]

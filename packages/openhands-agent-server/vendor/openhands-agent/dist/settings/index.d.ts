@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export { conversationRuntimeSchema, conversationContainerOptionsSchema, conversationWorktreeOptionsSchema, type ConversationRuntime, type ConversationContainerOptions, type ConversationWorktreeOptions, } from './runtime.js';
 export * from './condenser-settings.js';
 export declare const RAW_LLM_FIELDS_IGNORED_WHEN_PROFILE_SELECTED: readonly ["provider", "model", "openaiApiMode", "baseUrl", "apiVersion", "timeout", "temperature", "topP", "topK", "maxInputTokens", "maxOutputTokens", "reasoningEffort", "reasoningSummary", "promptCacheRetention", "promptCacheKey", "inputCostPerToken", "outputCostPerToken"];
 export type RawLlmFieldIgnoredWhenProfileSelected = (typeof RAW_LLM_FIELDS_IGNORED_WHEN_PROFILE_SELECTED)[number];
@@ -14,11 +15,26 @@ export declare const observabilityMetadataSchema: z.ZodRecord<z.ZodString, z.Zod
 export declare const observabilityTagsSchema: z.ZodArray<z.ZodString>;
 export declare const observabilitySpanNameSchema: z.ZodString;
 export declare const conversationSettingsSchema: z.ZodObject<{
-    schema_version: z.ZodDefault<z.ZodLiteral<number>>;
     max_iterations: z.ZodDefault<z.ZodNumber>;
     observability_metadata: z.ZodDefault<z.ZodNullable<z.ZodRecord<z.ZodString, z.ZodUnknown>>>;
     observability_tags: z.ZodDefault<z.ZodNullable<z.ZodArray<z.ZodString>>>;
     observability_span_name: z.ZodDefault<z.ZodNullable<z.ZodString>>;
+    default_runtime: z.ZodDefault<z.ZodEnum<{
+        local: "local";
+        docker: "docker";
+        worktree: "worktree";
+    }>>;
+    worktree_base: z.ZodDefault<z.ZodEnum<{
+        ref: "ref";
+        default_branch: "default_branch";
+        head: "head";
+    }>>;
+    worktree_base_ref: z.ZodDefault<z.ZodNullable<z.ZodString>>;
+    worktree_branch_prefix: z.ZodDefault<z.ZodString>;
+    container_memory: z.ZodDefault<z.ZodNullable<z.ZodString>>;
+    container_cpus: z.ZodDefault<z.ZodNullable<z.ZodNumber>>;
+    container_browser: z.ZodDefault<z.ZodBoolean>;
+    schema_version: z.ZodDefault<z.ZodLiteral<number>>;
 }, z.core.$strict>;
 export declare const openHandsAgentSettingsSchema: z.ZodPreprocess<z.ZodObject<{
     agent_kind: z.ZodDefault<z.ZodLiteral<"openhands">>;

@@ -7,6 +7,7 @@ import { InMemorySecretStore, RemoteConversation, TestLLM, defaultAgentSettings,
 import { expect, test } from 'vitest';
 
 import { createAgentServerApp } from '../app.js';
+import { ConversationMetadataStore } from '../conversationMetadata.js';
 
 // Exercise the installed vendored SDK through the real HTTP/profile boundary.
 // A mocked successful POST concealed PR53's ignored agent_settings field.
@@ -37,7 +38,17 @@ test('vendored SDK creates with the selected profile, attaches, and rejects a mi
       workspace: { kind: 'LocalWorkspace' as const, working_dir: workingDir },
       agentSettings: { ...defaultAgentSettings('remote-requested'), condenser: { enabled: false } },
     };
-    const created = await RemoteConversation.create({ ...options, request });
+    const prompt = 'Summarize {conversation_content} within {max_length} characters.';
+    const created = await RemoteConversation.create({ ...options, request: { ...request, prompt } });
+    const metadata = new ConversationMetadataStore(path.join(root, 'conversations'));
+    const restored = (await metadata.loadAll()).find(stored => stored.id === created.id);
+    expect(restored?.request.prompt).toBe(prompt);
+    const invalid = await server.app.inject({
+      method: 'POST', url: '/api/conversations', headers: { 'x-session-api-key': options.apiKey },
+      payload: { prompt: 'x'.repeat(2001) },
+    });
+    expect(invalid.statusCode).toBe(422);
+
     const info = await server.conversationService.getConversation(created.id);
     expect(info).toMatchObject({ id: created.id, agent: { llm_profile_ref: 'remote-requested' } });
     const attached = await RemoteConversation.attach({ ...options, conversationId: created.id.replaceAll('-', '') });

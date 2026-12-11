@@ -32,6 +32,8 @@ export declare const condensationRequirement: {
 export interface Condenser {
     /** Treat the supplied View as read-only. Synchronous condensers retain their synchronous API. */
     condense(view: View, agentLlm?: LLMClient | null, context?: CondenserContext): MaybeCondenserResult;
+    /** A condenser-owned LLM, if any. Host-supplied condensers may omit this capability. */
+    getLLM?(): LLMClient | null;
     handlesCondensationRequests?(): boolean;
 }
 export declare class NoCondensationAvailableError extends Error {
@@ -42,16 +44,19 @@ export declare class CondenserCompletionCallbackError extends Error {
     constructor(cause: unknown);
 }
 export declare abstract class RollingCondenser implements Condenser {
+    getLLM(): LLMClient | null;
     abstract condensationRequirement(view: View, agentLlm?: LLMClient | null, context?: CondenserContext): MaybePromise<CondensationRequirement | null>;
     abstract getCondensation(view: View, agentLlm?: LLMClient | null, context?: CondenserContext): MaybePromise<Condensation>;
     hardContextReset(_view: View, _agentLlm?: LLMClient | null, _context?: CondenserContext): MaybePromise<Condensation | null>;
     condense(view: View, agentLlm?: LLMClient | null, context?: CondenserContext): MaybeCondenserResult;
 }
 export declare class NoOpCondenser implements Condenser {
+    getLLM(): LLMClient | null;
     condense(view: View): View;
     handlesCondensationRequests(): boolean;
 }
 export declare class PipelineCondenser implements Condenser {
+    getLLM(): LLMClient | null;
     readonly condensers: readonly Condenser[];
     constructor(condensers: readonly Condenser[]);
     condense(view: View, agentLlm?: LLMClient | null, context?: CondenserContext): MaybeCondenserResult;

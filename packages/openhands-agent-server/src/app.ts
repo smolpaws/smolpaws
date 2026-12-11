@@ -13,7 +13,7 @@ import { ConversationRunLimitExceeded } from './runAdmission.js';
 import { ConversationLeaseHeldError, ConversationLeaseInvalidError, ConversationOwnershipLostError } from './conversationLease.js';
 import { type AgentServerConfig, getDefaultConfig } from './config.js';
 import { registerConversationRoutes } from './conversationRouter.js';
-import { ConversationService, type ConversationServiceOptions } from './conversationService.js';
+import { ConversationService, UnsupportedConversationRuntimeError, type ConversationServiceOptions } from './conversationService.js';
 import { defaultErrorLogger } from './errorDiagnostics.js';
 import { registerEventRoutes } from './eventRouter.js';
 import { registerFileRoutes } from './fileRouter.js';
@@ -128,8 +128,9 @@ export async function createAgentServerApp(options: AgentServerAppOptions = {}):
     ...(options.resolveCondenserProfileSelection === undefined ? {} : { resolveCondenserProfileSelection: options.resolveCondenserProfileSelection }),
   });
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 25 * 1024 * 1024 });
+  const errorLogger = options.errorLogger ?? (options.logger === true ? app.log : defaultErrorLogger);
   const serviceOptions: ConversationServiceOptions = {
-    errorLogger: options.errorLogger ?? (options.logger === true ? app.log : defaultErrorLogger),
+    errorLogger,
     persistenceDir: config.conversationsPath,
     maxConcurrentRuns: options.maxConcurrentRuns ?? config.maxConcurrentRuns,
     initializeOnCreate: options.initializeOnCreate ?? usesProfileAgentFactory,
@@ -196,7 +197,7 @@ export async function createAgentServerApp(options: AgentServerAppOptions = {}):
     }),
   } });
   registerSkillsRoutes(app, { service: skillsCatalogService });
-  registerSocketRoutes(app, { config, conversationService, bashEventService });
+  registerSocketRoutes(app, { config, conversationService, bashEventService, errorLogger });
   registerSessionSocket(app, { config, conversationService });
   app.addHook('onClose', async () => {
     retentionController?.abort();
@@ -237,6 +238,10 @@ function registerErrorHandler(app: FastifyInstance): void {
     }
     if (error instanceof z.ZodError) {
       reply.status(422).send({ detail: error.issues.map((issue) => ({ path: issue.path, message: issue.message })) });
+      return;
+    }
+    if (error instanceof UnsupportedConversationRuntimeError) {
+      reply.status(422).send({ detail: error.message });
       return;
     }
     if (error instanceof ConversationRunLimitExceeded) {
@@ -289,8 +294,9 @@ function serverInfo(config: AgentServerConfig) {
     redoc: '/redoc',
     initialized: true,
     conversation_runtime: 'local',
+    available_conversation_runtimes: [],
     app_backend_ingress_url: null,
-    capabilities: ['idempotent_conversation_create_v1', 'profile_persona_v1', 'tool_catalog_v1', 'agent_profile_draft_materialize_v1'],
+    capabilities: ['idempotent_conversation_create_v1', 'profile_persona_v1', 'tool_catalog_v1', 'skill_catalog_v1', 'agent_profile_draft_materialize_v1'],
     web_url: config.webUrl ?? null,
   };
 }

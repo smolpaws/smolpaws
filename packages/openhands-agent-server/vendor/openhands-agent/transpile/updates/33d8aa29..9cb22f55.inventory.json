@@ -1,0 +1,1619 @@
+{
+  "schemaVersion": 1,
+  "repository": "OpenHands/software-agent-sdk",
+  "from": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
+  "to": "9cb22f553b6cf0de2475563916eead4089b8a6c0",
+  "fromAuthoredAt": "2026-10-19T09:32:16-04:00",
+  "toAuthoredAt": "2026-10-21T11:39:42-04:00",
+  "totalCommits": 15,
+  "firstParentCommits": 15,
+  "commits": [
+    {
+      "sha": "0996c33916c2a977ea9fe38deee660ff0e1389f2",
+      "authoredAt": "2026-10-20T10:02:32+02:00",
+      "subject": "feat(agent-server): list the skills a profile launch can load (#6098)",
+      "units": {
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/server_details_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "server_details",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/skills_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "skills",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_launch_parity.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_launch_parity",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_skills_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_skills",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "server_details",
+            "skills",
+            "test_launch_parity",
+            "test_skills"
+          ],
+          "policyHints": []
+        }
+      },
+      "ignoredPaths": [],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "66af27073fb2838734574f33349761777c3b9e0d",
+      "authoredAt": "2026-10-21T12:13:11+02:00",
+      "subject": "fix(terminal): run agent terminals below the server's CPU priority (#6112)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-tools/openhands/tools/terminal/README.md",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "terminal",
+              "policyHints": [
+                "DEV-SDK-006"
+              ]
+            },
+            {
+              "status": "A",
+              "path": "openhands-tools/openhands/tools/terminal/terminal/process_priority.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "terminal",
+              "policyHints": [
+                "DEV-SDK-006"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-tools/openhands/tools/terminal/terminal/subprocess_terminal.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "terminal",
+              "policyHints": [
+                "DEV-SDK-006"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-tools/openhands/tools/terminal/terminal/tmux_pane_pool.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "terminal",
+              "policyHints": [
+                "DEV-SDK-006"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-tools/openhands/tools/terminal/terminal/tmux_terminal.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "terminal",
+              "policyHints": [
+                "DEV-SDK-006"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-tools/openhands/tools/terminal/terminal/windows_terminal.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "terminal",
+              "policyHints": [
+                "DEV-SDK-006"
+              ]
+            },
+            {
+              "status": "A",
+              "path": "tests/tools/terminal/test_process_priority.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "terminal",
+              "policyHints": [
+                "DEV-SDK-006"
+              ]
+            }
+          ],
+          "modules": [
+            "terminal"
+          ],
+          "policyHints": [
+            "DEV-SDK-006"
+          ]
+        }
+      },
+      "ignoredPaths": [],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "4de903b0208142e7bc3c1c3862abe624ec9339c9",
+      "authoredAt": "2026-10-21T06:14:01-04:00",
+      "subject": "fix(marketplace): warn about what a source without a manifest leaves out (#6031)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/marketplace/registry.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "marketplace",
+              "policyHints": [
+                "EXC-SDK-002"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/marketplace/types.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "marketplace",
+              "policyHints": [
+                "EXC-SDK-002"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/marketplace/test_marketplace_registry.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "marketplace",
+              "policyHints": [
+                "EXC-SDK-002"
+              ]
+            }
+          ],
+          "modules": [
+            "marketplace"
+          ],
+          "policyHints": [
+            "EXC-SDK-002"
+          ]
+        }
+      },
+      "ignoredPaths": [],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "77c6ee584101b929fbb50b7b09a66d3a5a0a1053",
+      "authoredAt": "2026-10-21T12:21:16+02:00",
+      "subject": "feat(agent-server): per-conversation runtime choice and runtime settings (#5977)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/conversation/request.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/settings/metadata.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "settings",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/settings/model.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "settings",
+              "policyHints": [
+                "DEV-SDK-011",
+                "DEV-SDK-012"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/test_settings.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "test_settings",
+              "policyHints": [
+                "DEV-SDK-011",
+                "DEV-SDK-012"
+              ]
+            }
+          ],
+          "modules": [
+            "conversation",
+            "settings",
+            "test_settings"
+          ],
+          "policyHints": [
+            "DEV-SDK-011",
+            "DEV-SDK-012"
+          ]
+        },
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/api.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "api",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/config.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "config",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/conversation_registry.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "conversation_registry",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/conversation_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": [
+                "DEV-SERVER-010"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/conversation_service.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": [
+                "DEV-SERVER-007",
+                "DEV-SERVER-009"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/dependencies.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "dependencies",
+              "policyHints": []
+            },
+            {
+              "status": "A",
+              "path": "openhands-agent-server/openhands/agent_server/docker_runtime/hybrid.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "docker_runtime",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/docker_runtime/provisioning.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "docker_runtime",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/docker_runtime/registry.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "docker_runtime",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/docker_runtime/routers.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "docker_runtime",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/server_details_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "server_details",
+              "policyHints": []
+            },
+            {
+              "status": "A",
+              "path": "tests/agent_server/docker_runtime/test_hybrid.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "docker_runtime",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/docker_runtime/test_mediation.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "docker_runtime",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/docker_runtime/test_registry.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "docker_runtime",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/docker_runtime/test_routes.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "docker_runtime",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_conversation_service.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_settings_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_settings",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "api",
+            "config",
+            "conversation",
+            "conversation_registry",
+            "dependencies",
+            "docker_runtime",
+            "server_details",
+            "test_conversation",
+            "test_settings"
+          ],
+          "policyHints": [
+            "DEV-SERVER-007",
+            "DEV-SERVER-009",
+            "DEV-SERVER-010"
+          ]
+        }
+      },
+      "ignoredPaths": [],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "86f6d5e294ec967dbfd58878df237fef835f2957",
+      "authoredAt": "2026-10-21T21:24:51+08:00",
+      "subject": "fix(agent-server): collect plugin format schemas in PyInstaller bundle (#5976)",
+      "units": {
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/agent-server.spec",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "agent-server",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/cross/test_agent_server_build_metadata.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_agent_server_build_metadata",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "agent-server",
+            "test_agent_server_build_metadata"
+          ],
+          "policyHints": []
+        }
+      },
+      "ignoredPaths": [
+        "MANIFEST.in"
+      ],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "3e208f61aacaf0a29910b8a3b5ff2f836375b925",
+      "authoredAt": "2026-10-21T15:26:23+02:00",
+      "subject": "docs(examples): fix stale paths in example usage docstrings (#6121)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "M",
+              "path": "examples/01_standalone_sdk/17_image_input.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "example",
+              "module": "17_image_input",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "17_image_input"
+          ],
+          "policyHints": []
+        },
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "examples/02_remote_agent_server/04_convo_with_api_sandboxed_server.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "example",
+              "module": "04_convo_with_api_sandboxed_server",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "examples/02_remote_agent_server/07_convo_with_cloud_workspace.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "example",
+              "module": "07_convo_with_cloud_workspace",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "04_convo_with_api_sandboxed_server",
+            "07_convo_with_cloud_workspace"
+          ],
+          "policyHints": []
+        }
+      },
+      "ignoredPaths": [],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "25def18d1b40eb0e307e58a2317fa6a6c4b9041b",
+      "authoredAt": "2026-10-21T19:10:56+05:30",
+      "subject": "refactor(sdk): declare lifecycle capabilities on base classes (#5343)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/agent/agent.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "agent",
+              "policyHints": [
+                "DEV-SDK-009",
+                "DEV-SDK-012"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/agent/base.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "agent",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/context/condenser/base.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "context",
+              "policyHints": [
+                "DEV-SDK-009",
+                "DEV-SDK-010",
+                "DEV-SDK-011",
+                "DEV-SDK-012"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/context/condenser/llm_summarizing_condenser.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "context",
+              "policyHints": [
+                "DEV-SDK-009",
+                "DEV-SDK-010",
+                "DEV-SDK-011",
+                "DEV-SDK-012"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/conversation/base.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": [
+                "DEV-SDK-008",
+                "DEV-SDK-009",
+                "DEV-SDK-012"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/conversation/impl/remote_conversation.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/conversation/state.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": [
+                "DEV-SDK-007"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/event/llm_convertible/action.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "event",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/event/resume_transcript.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "event",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/context/condenser/test_llm_summarizing_condenser.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "context",
+              "policyHints": [
+                "DEV-SDK-009",
+                "DEV-SDK-010",
+                "DEV-SDK-011",
+                "DEV-SDK-012"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/context/condenser/test_no_op_condenser.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "context",
+              "policyHints": [
+                "DEV-SDK-009",
+                "DEV-SDK-010",
+                "DEV-SDK-011",
+                "DEV-SDK-012"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/context/test_prompt_model_spec.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "context",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/conversation/local/test_agent_status_transition.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/conversation/local/test_conversation_core.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/conversation/remote/test_remote_conversation.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/conversation/remote/test_remote_state.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/event/test_resume_transcript.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "event",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "agent",
+            "context",
+            "conversation",
+            "event"
+          ],
+          "policyHints": [
+            "DEV-SDK-007",
+            "DEV-SDK-008",
+            "DEV-SDK-009",
+            "DEV-SDK-010",
+            "DEV-SDK-011",
+            "DEV-SDK-012"
+          ]
+        }
+      },
+      "ignoredPaths": [],
+      "unmappedPaths": [
+        "scripts/forbidden_dynamic_attributes_baseline.json"
+      ]
+    },
+    {
+      "sha": "b2c9aff66f3c28fd573fed810f70a15c989b5efb",
+      "authoredAt": "2026-10-21T08:47:25-05:00",
+      "subject": "fix(sdk): reject unavailable cached extension refs (#5685)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/git/cached_repo.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "git",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/git/utils.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "git",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/skills/skill.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "skills",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/skills/utils.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "skills",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/extensions/installation/test_installation_manager.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "extensions",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/extensions/test_fetch.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "extensions",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/git/test_cached_repo.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "git",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/git/test_url_redaction.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "git",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/plugin/test_plugin_fetch.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "plugin",
+              "policyHints": [
+                "EXC-SDK-001"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/skills/test_extensions_ref.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "skills",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/skills/test_load_public_skills.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "skills",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "extensions",
+            "git",
+            "plugin",
+            "skills"
+          ],
+          "policyHints": [
+            "EXC-SDK-001"
+          ]
+        },
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_plugins_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_plugins",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "test_plugins"
+          ],
+          "policyHints": []
+        }
+      },
+      "ignoredPaths": [
+        ".agents/skills/verify-agent-server/references/feature-map/F25-skills.md",
+        ".agents/skills/verify-agent-server/references/feature-map/F28-canvas-extensions.md",
+        ".pr/cached-ref-resolution.html"
+      ],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "0cb9cc5b07bb0d6c67f9cbff3e5ca45fdd3d1b4d",
+      "authoredAt": "2026-10-21T06:51:37-07:00",
+      "subject": "fix(logging): bound Rich exception traversal and keep the event server responsive (#5489)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "A",
+              "path": "openhands-sdk/openhands/sdk/logger/_rich_handler.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "logger",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/logger/logger.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "logger",
+              "policyHints": []
+            },
+            {
+              "status": "A",
+              "path": "tests/sdk/logger/test_rich_traceback_limits.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "logger",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "logger"
+          ],
+          "policyHints": []
+        },
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/sockets.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "sockets",
+              "policyHints": []
+            },
+            {
+              "status": "A",
+              "path": "tests/agent_server/logging_failure_probe.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "logging_failure_probe",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_event_router_websocket.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_event_router_websocket",
+              "policyHints": []
+            },
+            {
+              "status": "A",
+              "path": "tests/agent_server/test_logging_live_server.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_logging_live_server",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_sockets_service_getters.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_sockets_service_getters",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "logging_failure_probe",
+            "sockets",
+            "test_event_router_websocket",
+            "test_logging_live_server",
+            "test_sockets_service_getters"
+          ],
+          "policyHints": []
+        }
+      },
+      "ignoredPaths": [
+        ".pr/verification.md"
+      ],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "7846e9896b6e7fad4f86be8ba63ae306df817673",
+      "authoredAt": "2026-10-21T10:02:50-04:00",
+      "subject": "feat(sdk): support custom title generation prompts (#4564)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/conversation/request.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/conversation/title_utils.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/conversation/test_generate_title.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "conversation",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "conversation"
+          ],
+          "policyHints": []
+        },
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/conversation_service.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "conversation",
+              "policyHints": [
+                "DEV-SERVER-007",
+                "DEV-SERVER-009"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_conversation_service.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_conversation",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_event_service.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_event",
+              "policyHints": [
+                "DEV-SERVER-008"
+              ]
+            }
+          ],
+          "modules": [
+            "conversation",
+            "test_conversation",
+            "test_event"
+          ],
+          "policyHints": [
+            "DEV-SERVER-007",
+            "DEV-SERVER-008",
+            "DEV-SERVER-009"
+          ]
+        }
+      },
+      "ignoredPaths": [],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "6dcca6bb89a70fa1fccbf4e390196cdfc593442b",
+      "authoredAt": "2026-10-21T19:36:21+05:30",
+      "subject": "fix(agent-server): surface _emit_event_from_thread executor failures (#4392)",
+      "units": {
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/event_service.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "event",
+              "policyHints": [
+                "DEV-SERVER-007",
+                "DEV-SERVER-008",
+                "DEV-SERVER-009",
+                "DEV-SERVER-010"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_event_service.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_event",
+              "policyHints": [
+                "DEV-SERVER-008"
+              ]
+            }
+          ],
+          "modules": [
+            "event",
+            "test_event"
+          ],
+          "policyHints": [
+            "DEV-SERVER-007",
+            "DEV-SERVER-008",
+            "DEV-SERVER-009",
+            "DEV-SERVER-010"
+          ]
+        }
+      },
+      "ignoredPaths": [],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "53757a33283d8d412189421b852640b83a8868cf",
+      "authoredAt": "2026-10-21T16:09:59+02:00",
+      "subject": "fix(agent-server): support cipher key rotation and refuse writes under a lost key (#5758)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/utils/cipher.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "utils",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-sdk/openhands/sdk/utils/pydantic_secrets.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "utils",
+              "policyHints": [
+                "DEV-SDK-003"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/utils/test_cipher.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "utils",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/sdk/utils/test_pydantic_secrets.py",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "test",
+              "module": "utils",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "utils"
+          ],
+          "policyHints": [
+            "DEV-SDK-003"
+          ]
+        },
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/api.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "api",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/config.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "config",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/init_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "init",
+              "policyHints": [
+                "DEV-SERVER-005"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/persistence/__init__.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "persistence",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/persistence/store.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "persistence",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/profiles_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "profiles",
+              "policyHints": [
+                "DEV-SERVER-004"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/README.md",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "README",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/settings_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "settings",
+              "policyHints": [
+                "DEV-SERVER-004"
+              ]
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_config.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_config",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/test_init_router.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_init",
+              "policyHints": []
+            },
+            {
+              "status": "A",
+              "path": "tests/agent_server/test_store_cipher_mismatch.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_store_cipher_mismatch",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/cross/test_remote_conversation_live_server.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "test_remote_conversation_live_server",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "README",
+            "api",
+            "config",
+            "init",
+            "persistence",
+            "profiles",
+            "settings",
+            "test_config",
+            "test_init",
+            "test_remote_conversation_live_server",
+            "test_store_cipher_mismatch"
+          ],
+          "policyHints": [
+            "DEV-SERVER-004",
+            "DEV-SERVER-005"
+          ]
+        }
+      },
+      "ignoredPaths": [
+        ".agents/skills/verify-agent-server/references/feature-map/F18-settings-and-secrets.md",
+        ".agents/skills/verify-agent-server/references/feature-map/F20-llm-profiles.md",
+        ".agents/skills/verify-agent-server/references/feature-map/F22-meta-profiles.md",
+        ".agents/skills/verify-agent-server/references/feature-map/README.md",
+        ".agents/skills/verify-agent-server/scripts/control_agent_server.py"
+      ],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "6cb7424c0bbffde8d6133e65dd161b77ce15d7fd",
+      "authoredAt": "2026-10-21T09:37:45-05:00",
+      "subject": "fix(agent-server): align hybrid UUID routing (#6125)",
+      "units": {
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-agent-server/openhands/agent_server/docker_runtime/hybrid.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "docker_runtime",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "tests/agent_server/docker_runtime/test_hybrid.py",
+              "previousPath": null,
+              "target": "server",
+              "kind": "test",
+              "module": "docker_runtime",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "docker_runtime"
+          ],
+          "policyHints": []
+        }
+      },
+      "ignoredPaths": [],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "7dafbc99561dc128e53ad23dbb4115d993e3cd65",
+      "authoredAt": "2026-10-21T10:55:20-04:00",
+      "subject": "chore: remove merged PR artifacts (#6122)",
+      "units": {},
+      "ignoredPaths": [
+        ".pr/cached-ref-resolution.html",
+        ".pr/verification.md"
+      ],
+      "unmappedPaths": []
+    },
+    {
+      "sha": "9cb22f553b6cf0de2475563916eead4089b8a6c0",
+      "authoredAt": "2026-10-21T11:39:42-04:00",
+      "subject": "Release v1.57.0 (#6123)",
+      "units": {
+        "sdk": {
+          "target": "sdk",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-sdk/pyproject.toml",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "pyproject",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-tools/pyproject.toml",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "pyproject",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "openhands-workspace/pyproject.toml",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "source",
+              "module": "workspace",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "uv.lock",
+              "previousPath": null,
+              "target": "sdk",
+              "kind": "shared",
+              "module": "dependencies",
+              "policyHints": [
+                "DEV-SDK-010"
+              ]
+            }
+          ],
+          "modules": [
+            "dependencies",
+            "pyproject",
+            "workspace"
+          ],
+          "policyHints": [
+            "DEV-SDK-010"
+          ]
+        },
+        "server": {
+          "target": "server",
+          "files": [
+            {
+              "status": "M",
+              "path": "openhands-agent-server/pyproject.toml",
+              "previousPath": null,
+              "target": "server",
+              "kind": "source",
+              "module": "pyproject",
+              "policyHints": []
+            },
+            {
+              "status": "M",
+              "path": "uv.lock",
+              "previousPath": null,
+              "target": "server",
+              "kind": "shared",
+              "module": "dependencies",
+              "policyHints": []
+            }
+          ],
+          "modules": [
+            "dependencies",
+            "pyproject"
+          ],
+          "policyHints": []
+        }
+      },
+      "ignoredPaths": [
+        "clients/typescript/package-lock.json",
+        "clients/typescript/package.json",
+        "clients/typescript/src/generated/agent-server-schema.ts"
+      ],
+      "unmappedPaths": []
+    }
+  ],
+  "summary": {
+    "targets": {
+      "sdk": {
+        "commitUnits": 10,
+        "files": 58,
+        "modules": [
+          "17_image_input",
+          "agent",
+          "context",
+          "conversation",
+          "dependencies",
+          "event",
+          "extensions",
+          "git",
+          "logger",
+          "marketplace",
+          "plugin",
+          "pyproject",
+          "settings",
+          "skills",
+          "terminal",
+          "test_settings",
+          "utils",
+          "workspace"
+        ],
+        "tests": 22,
+        "examples": 1,
+        "policyHints": [
+          "DEV-SDK-003",
+          "DEV-SDK-006",
+          "DEV-SDK-007",
+          "DEV-SDK-008",
+          "DEV-SDK-009",
+          "DEV-SDK-010",
+          "DEV-SDK-011",
+          "DEV-SDK-012",
+          "EXC-SDK-001",
+          "EXC-SDK-002"
+        ]
+      },
+      "server": {
+        "commitUnits": 11,
+        "files": 52,
+        "modules": [
+          "04_convo_with_api_sandboxed_server",
+          "07_convo_with_cloud_workspace",
+          "README",
+          "agent-server",
+          "api",
+          "config",
+          "conversation",
+          "conversation_registry",
+          "dependencies",
+          "docker_runtime",
+          "event",
+          "init",
+          "logging_failure_probe",
+          "persistence",
+          "profiles",
+          "pyproject",
+          "server_details",
+          "settings",
+          "skills",
+          "sockets",
+          "test_agent_server_build_metadata",
+          "test_config",
+          "test_conversation",
+          "test_event",
+          "test_event_router_websocket",
+          "test_init",
+          "test_launch_parity",
+          "test_logging_live_server",
+          "test_plugins",
+          "test_remote_conversation_live_server",
+          "test_settings",
+          "test_skills",
+          "test_sockets_service_getters",
+          "test_store_cipher_mismatch"
+        ],
+        "tests": 22,
+        "examples": 2,
+        "policyHints": [
+          "DEV-SERVER-004",
+          "DEV-SERVER-005",
+          "DEV-SERVER-007",
+          "DEV-SERVER-008",
+          "DEV-SERVER-009",
+          "DEV-SERVER-010"
+        ]
+      }
+    },
+    "ignoredPaths": [
+      ".agents/skills/verify-agent-server/references/feature-map/F18-settings-and-secrets.md",
+      ".agents/skills/verify-agent-server/references/feature-map/F20-llm-profiles.md",
+      ".agents/skills/verify-agent-server/references/feature-map/F22-meta-profiles.md",
+      ".agents/skills/verify-agent-server/references/feature-map/F25-skills.md",
+      ".agents/skills/verify-agent-server/references/feature-map/F28-canvas-extensions.md",
+      ".agents/skills/verify-agent-server/references/feature-map/README.md",
+      ".agents/skills/verify-agent-server/scripts/control_agent_server.py",
+      ".pr/cached-ref-resolution.html",
+      ".pr/verification.md",
+      "MANIFEST.in",
+      "clients/typescript/package-lock.json",
+      "clients/typescript/package.json",
+      "clients/typescript/src/generated/agent-server-schema.ts"
+    ],
+    "unmappedPaths": [
+      "scripts/forbidden_dynamic_attributes_baseline.json"
+    ]
+  }
+}
