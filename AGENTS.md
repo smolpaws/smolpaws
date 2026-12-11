@@ -51,6 +51,7 @@ SmolPaws is an OpenHands agent in TypeScript, with inspiration from NanoClaw, Op
 | `/impeccable` | Design, audit, or refine frontend interfaces; follow `.agents/skills/impeccable/SKILL.md` |
 
 Reference skills for GitHub/Cloudflare/Fastify/Daytona work also live under `.agents/skills/`.
+For GitHub mention-router changes or checks, read `apps/github/AGENTS.md` for routing boundaries, configuration, and test commands.
 For the weekly SDK revendor and server PR handoff, follow `packages/openhands-agent-server/docs/REVENDOR_AUTOMATION.md`.
 
 ### Architecture conventions (used by the design skills)
