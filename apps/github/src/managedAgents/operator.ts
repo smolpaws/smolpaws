@@ -5,6 +5,8 @@
 
 import { parse, postprocess, preprocess } from "micromark";
 import { gfmAutolinkLiteral } from "micromark-extension-gfm-autolink-literal";
+import { gfmFootnote } from "micromark-extension-gfm-footnote";
+import { gfmTable } from "micromark-extension-gfm-table";
 import { scrubString } from "./transcripts";
 import type { GithubClient, OperatorNotifier, RequestState, RouterPolicy, RouterRequest } from "./types";
 
@@ -15,7 +17,8 @@ const destinations = new Set(["resourceDestination", "definitionDestination", "a
 export function defangCommands(text: string): string {
   if (!/@(?:smolpaws|codex|claude)/i.test(text)) return text;
   const chunks = preprocess()(text, undefined, true);
-  const events = postprocess(parse({ extensions: [gfmAutolinkLiteral()] }).document().write(chunks));
+  const parser = parse({ extensions: [gfmAutolinkLiteral(), gfmFootnote(), gfmTable()] });
+  const events = postprocess(parser.document().write(chunks));
   const parts: string[] = [];
   let offset = 0;
   // Use source offsets, not rendered Markdown: keep CRLF, escaping and URL bytes intact.

@@ -15,7 +15,9 @@
   "dependencies": {
     "@sinclair/typebox": "^0.34.48",
     "micromark": "4.0.2",
-    "micromark-extension-gfm-autolink-literal": "2.1.0"
+    "micromark-extension-gfm-autolink-literal": "2.1.0",
+    "micromark-extension-gfm-footnote": "2.1.0",
+    "micromark-extension-gfm-table": "2.1.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260207.0",
