@@ -13,7 +13,9 @@
     "test:all": "npm test && npm run test:e2e"
   },
   "dependencies": {
-    "@sinclair/typebox": "^0.34.48"
+    "@sinclair/typebox": "^0.34.48",
+    "micromark": "4.0.2",
+    "micromark-extension-gfm-autolink-literal": "2.1.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260207.0",
