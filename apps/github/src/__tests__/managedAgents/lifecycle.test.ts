@@ -885,6 +885,20 @@ test('replies never contain command tokens even when the agent writes them', asy
   });
 });
 
+test('published findings preserve clickable destinations but silence adjacent router handles', async () => {
+  await withEnv({}, async (env) => {
+    const id = await env.accept('claude', 50);
+    await env.runTick();
+    const link = '[log](https://example.org/runs?owner=@codex)';
+    env.claude.finish(id, `See ${link}; ask @claude about it.`);
+    env.clock.advance(MINUTE);
+    await env.runTick();
+    const body = env.github.thread(50)[0].body;
+    assert.ok(body.includes(link));
+    assert.ok(body.includes('ask @\u200bclaude'));
+  });
+});
+
 test('secrets in the answer are scrubbed from the public reply', async () => {
   await withEnv({}, async (env) => {
     const id = await env.accept('codex', 51);

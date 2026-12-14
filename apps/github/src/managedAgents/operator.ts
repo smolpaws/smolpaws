@@ -3,16 +3,33 @@
 // that @-mentions enyst, and a placeholder relay to SmolPaws's usual channel.
 // Bodies are scrubbed and never carry credentials.
 
+import { parse, postprocess, preprocess } from "micromark";
+import { gfmAutolinkLiteral } from "micromark-extension-gfm-autolink-literal";
+import { gfmFootnote } from "micromark-extension-gfm-footnote";
+import { gfmTable } from "micromark-extension-gfm-table";
 import { scrubString } from "./transcripts";
 import type { GithubClient, OperatorNotifier, RequestState, RouterPolicy, RouterRequest } from "./types";
 
-/**
- * Breaks command/mention tokens that would trigger intake or third-party
- * integrations (`@smolpaws`, `@codex`, `@claude`) by inserting a zero-width
- * space after the `@`. Replies and notices never contain these tokens.
- */
+const routerMention = /@(?=(?:smolpaws|codex|claude)(?![A-Za-z0-9-]))/gi;
+const destinations = new Set(["resourceDestination", "definitionDestination", "autolink", "literalAutolink"]);
+
+/** Silence copied command handles without changing where Markdown links navigate. */
 export function defangCommands(text: string): string {
-  return text.replace(/@(?=(?:smolpaws|codex|claude)(?![A-Za-z0-9-]))/gi, "@​");
+  if (!/@(?:smolpaws|codex|claude)/i.test(text)) return text;
+  const chunks = preprocess()(text, undefined, true);
+  const parser = parse({ extensions: [gfmAutolinkLiteral(), gfmFootnote(), gfmTable()] });
+  const events = postprocess(parser.document().write(chunks));
+  const parts: string[] = [];
+  let offset = 0;
+  // Use source offsets, not rendered Markdown: keep CRLF, escaping and URL bytes intact.
+  for (const [kind, token] of events) {
+    if (kind !== "enter" || !destinations.has(token.type)) continue;
+    parts.push(text.slice(offset, token.start.offset).replace(routerMention, "@\u200b"));
+    parts.push(text.slice(token.start.offset, token.end.offset));
+    offset = token.end.offset;
+  }
+  parts.push(text.slice(offset).replace(routerMention, "@\u200b"));
+  return parts.join("");
 }
 
 export function threadUrl(row: Pick<RouterRequest, "repoFullName" | "threadKind" | "threadNumber">): string {
