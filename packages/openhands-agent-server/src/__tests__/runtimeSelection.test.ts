@@ -47,6 +47,7 @@ it('reports a local-only runtime and rejects unsupported selections before a con
   const created = await start({ id, conversation_runtime: 'local', container: { memory: '4 GB', cpus: 0.01 } });
   expect(created.statusCode, created.body).toBe(201);
   expect((await start({ id, conversation_runtime: null })).statusCode).toBe(200);
+  expect((await start({ id, conversation_runtime: 'docker' })).statusCode).toBe(422);
   expect((await start({ id, worktree: true })).statusCode).toBe(200);
 });
 

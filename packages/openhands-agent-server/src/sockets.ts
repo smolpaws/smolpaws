@@ -28,6 +28,23 @@ export function registerSocketRoutes(app: FastifyInstance, deps: SocketRouteDeps
   });
 }
 
+function bindSubscription(socket: SocketLike, release: () => Promise<boolean>): (() => void) | null {
+  let subscribed = true;
+  const unsubscribe = () => {
+    if (!subscribed) return;
+    subscribed = false;
+    void release();
+  };
+  // The peer may have closed while authentication, lookup or subscription was pending.
+  if (!isSocketConnected(socket)) {
+    unsubscribe();
+    return null;
+  }
+  socket.once('close', unsubscribe);
+  socket.on('error', unsubscribe);
+  return unsubscribe;
+}
+
 async function handleEventsSocket(socket: SocketLike, request: FastifyRequest, deps: SocketRouteDeps): Promise<void> {
   if (!(await authenticateSocket(socket, request, deps.config))) {
     return;
@@ -54,14 +71,8 @@ async function handleEventsSocket(socket: SocketLike, request: FastifyRequest, d
   const subscriber: Subscriber<Event> = sendEvent;
   subscriber.receivesStreamingDeltas = true;
   const subscriberId = await eventService.subscribeToEvents(subscriber);
-  let subscribed = true;
-  const unsubscribe = () => {
-    if (!subscribed) return;
-    subscribed = false;
-    void eventService.unsubscribeFromEvents(subscriberId);
-  };
-  socket.once('close', unsubscribe);
-  socket.on('error', unsubscribe);
+  const unsubscribe = bindSubscription(socket, () => eventService.unsubscribeFromEvents(subscriberId));
+  if (!unsubscribe) return;
   const query = request.query as Record<string, unknown>;
   const resendMode = typeof query.resend_mode === 'string' ? query.resend_mode : null;
   const resendAll = query.resend_all === 'true' || query.resend_all === true;
@@ -113,6 +124,7 @@ async function handleBashEventsSocket(socket: SocketLike, request: FastifyReques
     if (socket.readyState === OPEN_SOCKET_STATE) socket.send(JSON.stringify(event));
   };
   const subscriberId = await deps.bashEventService.subscribeToEvents(sendEvent);
+  if (!bindSubscription(socket, () => deps.bashEventService.unsubscribeFromEvents(subscriberId))) return;
   const query = request.query as Record<string, unknown>;
   const resendMode = typeof query.resend_mode === 'string' ? query.resend_mode : null;
   const resendAll = query.resend_all === 'true' || query.resend_all === true;
@@ -131,8 +143,6 @@ async function handleBashEventsSocket(socket: SocketLike, request: FastifyReques
       if (socket.readyState === OPEN_SOCKET_STATE) socket.send(JSON.stringify(errorEvent));
     });
   });
-  socket.on('close', () => void deps.bashEventService.unsubscribeFromEvents(subscriberId));
-  socket.on('error', () => void deps.bashEventService.unsubscribeFromEvents(subscriberId));
 }
 
 export async function authenticateSocket(socket: SocketLike, request: FastifyRequest, config: AgentServerConfig): Promise<boolean> {
