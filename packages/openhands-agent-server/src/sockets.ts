@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { BashEventService } from './bashService.js';
 import type { AgentServerConfig } from './config.js';
 import type { ConversationService } from './conversationService.js';
+import { defaultErrorLogger, safeErrorDiagnostics, type ErrorLogger } from './errorDiagnostics.js';
 import { eventForWire } from './eventWire.js';
 import { bashErrorSchema, executeBashRequestSchema, messageFromSendRequest, sendMessageRequestSchema, type BashEvent, type Event } from './models.js';
 import type { Subscriber } from './pubSub.js';
@@ -15,6 +16,7 @@ export interface SocketRouteDeps {
   readonly config: AgentServerConfig;
   readonly conversationService: ConversationService;
   readonly bashEventService: BashEventService;
+  readonly errorLogger?: ErrorLogger;
 }
 
 export function registerSocketRoutes(app: FastifyInstance, deps: SocketRouteDeps): void {
@@ -24,6 +26,23 @@ export function registerSocketRoutes(app: FastifyInstance, deps: SocketRouteDeps
   app.get('/sockets/bash-events', { websocket: true }, (socket, request) => {
     void handleBashEventsSocket(socket as SocketLike, request, deps);
   });
+}
+
+function bindSubscription(socket: SocketLike, release: () => Promise<boolean>): (() => void) | null {
+  let subscribed = true;
+  const unsubscribe = () => {
+    if (!subscribed) return;
+    subscribed = false;
+    void release();
+  };
+  // The peer may have closed while authentication, lookup or subscription was pending.
+  if (!isSocketConnected(socket)) {
+    unsubscribe();
+    return null;
+  }
+  socket.once('close', unsubscribe);
+  socket.on('error', unsubscribe);
+  return unsubscribe;
 }
 
 async function handleEventsSocket(socket: SocketLike, request: FastifyRequest, deps: SocketRouteDeps): Promise<void> {
@@ -52,6 +71,8 @@ async function handleEventsSocket(socket: SocketLike, request: FastifyRequest, d
   const subscriber: Subscriber<Event> = sendEvent;
   subscriber.receivesStreamingDeltas = true;
   const subscriberId = await eventService.subscribeToEvents(subscriber);
+  const unsubscribe = bindSubscription(socket, () => eventService.unsubscribeFromEvents(subscriberId));
+  if (!unsubscribe) return;
   const query = request.query as Record<string, unknown>;
   const resendMode = typeof query.resend_mode === 'string' ? query.resend_mode : null;
   const resendAll = query.resend_all === 'true' || query.resend_all === true;
@@ -71,12 +92,27 @@ async function handleEventsSocket(socket: SocketLike, request: FastifyRequest, d
       const payload = JSON.parse(bufferToString(data)) as unknown;
       const requestBody = sendMessageRequestSchema.parse(payload);
       await eventService.sendMessage(messageFromSendRequest(requestBody), requestBody.run, requestBody.event_id);
-    })().catch((error: unknown) => {
-      if (socket.readyState === OPEN_SOCKET_STATE) socket.send(JSON.stringify({ kind: 'ServerErrorEvent', code: 'WebSocketMessageError', detail: error instanceof Error ? error.message : String(error) }));
+    })().catch(async (error: unknown) => {
+      if (!isSocketConnected(socket)) return;
+      const diagnostic = safeErrorDiagnostics(error);
+      const frame = JSON.stringify({ kind: 'ServerErrorEvent', code: 'WebSocketMessageError', detail: diagnostic.detail });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          socket.send(frame, cause => cause ? reject(cause) : resolve());
+        });
+      } catch {
+        request.log.debug('error_sending_error');
+        unsubscribe();
+        safeCloseSocket(socket);
+        return;
+      }
+      try {
+        (deps.errorLogger ?? defaultErrorLogger).error({ conversation_id: conversationId, error: diagnostic }, 'error_in_subscription');
+      } catch {
+        // The socket can still accept messages if an injected logger fails.
+      }
     });
   });
-  socket.on('close', () => void eventService.unsubscribeFromEvents(subscriberId));
-  socket.on('error', () => void eventService.unsubscribeFromEvents(subscriberId));
 }
 
 async function handleBashEventsSocket(socket: SocketLike, request: FastifyRequest, deps: SocketRouteDeps): Promise<void> {
@@ -88,6 +124,7 @@ async function handleBashEventsSocket(socket: SocketLike, request: FastifyReques
     if (socket.readyState === OPEN_SOCKET_STATE) socket.send(JSON.stringify(event));
   };
   const subscriberId = await deps.bashEventService.subscribeToEvents(sendEvent);
+  if (!bindSubscription(socket, () => deps.bashEventService.unsubscribeFromEvents(subscriberId))) return;
   const query = request.query as Record<string, unknown>;
   const resendMode = typeof query.resend_mode === 'string' ? query.resend_mode : null;
   const resendAll = query.resend_all === 'true' || query.resend_all === true;
@@ -106,8 +143,6 @@ async function handleBashEventsSocket(socket: SocketLike, request: FastifyReques
       if (socket.readyState === OPEN_SOCKET_STATE) socket.send(JSON.stringify(errorEvent));
     });
   });
-  socket.on('close', () => void deps.bashEventService.unsubscribeFromEvents(subscriberId));
-  socket.on('error', () => void deps.bashEventService.unsubscribeFromEvents(subscriberId));
 }
 
 export async function authenticateSocket(socket: SocketLike, request: FastifyRequest, config: AgentServerConfig): Promise<boolean> {
@@ -209,7 +244,7 @@ export function getConversationService(deps: SocketRouteDeps): ConversationServi
 
 export interface SocketLike {
   readonly readyState: number;
-  send(data: string): void;
+  send(data: string, callback?: (error?: Error) => void): void;
   close(code?: number, reason?: string): void;
   on(event: 'message', listener: (data: unknown) => void): void;
   on(event: 'close' | 'error', listener: () => void): void;

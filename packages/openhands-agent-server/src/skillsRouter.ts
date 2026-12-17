@@ -14,6 +14,11 @@ export function registerSkillsRoutes(app: FastifyInstance, options: { readonly s
   };
   const missing = (reply: FastifyReply) => reply.status(404).send({ detail: 'Skill not installed' });
   app.post('/api/skills', async (request, reply) => safe(reply, async () => { const loaded = await service.load(parseBody(skillsRequestSchema, request.body)); return { skills: loaded.skills.map(skillInfo), sources: loaded.sources }; }));
+  app.get('/api/skills/catalog', async (_request, reply) => safe(reply, async () => {
+    const { skills, publicSkillNames } = await service.discoverProfileCatalog();
+    const publicNames = new Set(publicSkillNames);
+    return { skills: skills.map(skill => ({ ...skillInfo(skill), origin: publicNames.has(skill.name) ? 'public' : 'user' })) };
+  }));
   app.post('/api/skills/sync', async () => service.syncPublicSkills());
   app.post('/api/skills/install', async (request, reply) => safe(reply, async () => service.install(parseBody(installSkillRequestSchema, request.body))));
   app.get('/api/skills/installed', async (_request, reply) => safe(reply, async () => ({ skills: await service.listInstalled() })));

@@ -22,6 +22,7 @@ export declare class LLMSummarizingCondenser extends RollingCondenser {
     readonly hardContextResetMaxRetries: number;
     readonly hardContextResetContextScaling: number;
     constructor(options: LLMSummarizingCondenserOptions);
+    getLLM(): LLMClient;
     handlesCondensationRequests(): boolean;
     effectiveMaxTokens(agentLlm?: LLMClient | null): number | null;
     getCondensationReasons(view: View, agentLlm?: LLMClient | null, context?: CondenserContext): Promise<Set<CondensationReason>>;

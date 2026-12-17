@@ -3,6 +3,10 @@ import { z } from 'zod';
 import {
   agentLaunchAdditionsSchema as sdkAgentLaunchAdditionsSchema,
   contentSchema,
+  titleGenerationPromptSchema,
+  conversationContainerOptionsSchema,
+  conversationRuntimeSchema,
+  conversationWorktreeOptionsSchema,
   conversationExecutionStatus,
   eventSchema,
   hardCondenserSettingsSchema,
@@ -147,7 +151,14 @@ export const resolvedLaunchSnapshotSchema = z.object({
 export type ResolvedLaunchSnapshot = z.infer<typeof resolvedLaunchSnapshotSchema>;
 const stagedLaunchSourceSchema = z.object({ kind: z.literal('missing_condenser_ref') }).strict();
 
-export const publicStartConversationRequestSchema = startConversationRequestBaseSchema.superRefine((request, context) => {
+export const conversationCreationFields = {
+  prompt: titleGenerationPromptSchema,
+  conversation_runtime: conversationRuntimeSchema.nullish(),
+  container: conversationContainerOptionsSchema.nullish(),
+  worktree_options: conversationWorktreeOptionsSchema.nullish(),
+};
+
+export const publicStartConversationRequestSchema = startConversationRequestBaseSchema.extend(conversationCreationFields).superRefine((request, context) => {
   if (request.agent_profile !== undefined && request.agent_profile !== null) context.addIssue({ code: 'custom', message: 'Inline agent_profile is not a launch source', path: ['agent_profile'] });
   if (request.agent_launch_additions?.llm_profile_ref && !request.agent_profile_id) context.addIssue({ code: 'custom', message: 'llm_profile_ref override requires agent_profile_id', path: ['agent_launch_additions', 'llm_profile_ref'] });
   const hasAgent = request.agent !== null && request.agent !== undefined;
@@ -350,6 +361,7 @@ export const serverInfoSchema = z
     usable_tools: z.array(z.string()).default([]),
     capabilities: z.array(z.string()).default([]),
     conversation_runtime: z.literal('local').default('local'),
+    available_conversation_runtimes: z.array(conversationRuntimeSchema).default([]),
     app_backend_ingress_url: z.string().nullable().default(null),
     runtime_idle_timeout_seconds: z.number().nullable().default(null),
     max_foreground_terminal_timeout_seconds: z.number().nullable().default(null),

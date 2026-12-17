@@ -2,9 +2,9 @@ import { randomUUID, createHash, randomBytes, verify, createPublicKey } from 'cr
 import { z } from 'zod';
 import { execFile, exec, spawnSync, spawn } from 'child_process';
 import { promisify, format } from 'util';
-import { mkdirSync, writeFileSync, existsSync, readFileSync, statSync, openSync, rmSync, fchmodSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, chmodSync } from 'fs';
-import { homedir, tmpdir, platform, arch } from 'os';
-import path2, { basename, dirname, extname, relative, join, resolve, posix, sep, isAbsolute } from 'path';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, statSync, openSync, rmSync, fchmodSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, chmodSync, accessSync, constants as constants$1 } from 'fs';
+import { homedir, tmpdir, platform, arch, setPriority, constants } from 'os';
+import path2, { basename, dirname, extname, relative, join, resolve, posix, sep, isAbsolute, delimiter } from 'path';
 import { readFile, mkdir, writeFile, readdir, rename, rm, stat, open, unlink, lstat, access, realpath, chmod, copyFile } from 'fs/promises';
 import { AsyncLocalStorage } from 'async_hooks';
 import { createServer } from 'http';
@@ -693,12 +693,12 @@ function sanitizedEnv(env = process.env) {
 }
 function executeCommand(command, options = {}) {
   const shell = typeof command === "string";
-  const executable = shell ? command : command[0];
-  if (executable === void 0) {
+  const executable2 = shell ? command : command[0];
+  if (executable2 === void 0) {
     throw new Error("Command must not be empty");
   }
   const args = shell ? [] : command.slice(1);
-  const result = spawnSync(executable, args, {
+  const result = spawnSync(executable2, args, {
     cwd: options.cwd,
     env: sanitizedEnv(options.env),
     shell,
@@ -1141,6 +1141,13 @@ var llmConvertibleEventSchema = z.discriminatedUnion("kind", [
   agentErrorEventSchema,
   condensationSummaryEventSchema
 ]);
+function getActionMessage(event) {
+  const message2 = event.action?.message;
+  if (typeof message2 !== "string") return null;
+  const kind = event.action?.kind;
+  const finish = kind === "FinishAction" || kind === void 0 && (event.tool_name === "finish" || event.tool_name === "FinishTool");
+  return finish || message2.trim().length > 0 ? message2 : null;
+}
 function isMessageEvent(event) {
   return eventKind(event) === "MessageEvent";
 }
@@ -2141,6 +2148,9 @@ var CondenserCompletionCallbackError = class extends Error {
   }
 };
 var RollingCondenser = class {
+  getLLM() {
+    return null;
+  }
   hardContextReset(_view, _agentLlm, _context) {
     return null;
   }
@@ -2178,6 +2188,9 @@ var RollingCondenser = class {
   }
 };
 var NoOpCondenser = class {
+  getLLM() {
+    return null;
+  }
   condense(view) {
     return view;
   }
@@ -2186,6 +2199,9 @@ var NoOpCondenser = class {
   }
 };
 var PipelineCondenser = class {
+  getLLM() {
+    return null;
+  }
   condensers;
   constructor(condensers) {
     this.condensers = [...condensers];
@@ -3231,6 +3247,9 @@ var LLMSummarizingCondenser = class extends RollingCondenser {
     if (!Number.isInteger(this.hardContextResetMaxRetries) || this.hardContextResetMaxRetries <= 0) throw new RangeError("hardContextResetMaxRetries must be positive");
     if (!(this.hardContextResetContextScaling > 0 && this.hardContextResetContextScaling < 1)) throw new RangeError("hardContextResetContextScaling must be between zero and one");
   }
+  getLLM() {
+    return this.llm;
+  }
   handlesCondensationRequests() {
     return true;
   }
@@ -3355,6 +3374,9 @@ var AgentResetCondenser = class {
   warningThresholds;
   constructor(options = {}) {
     this.warningThresholds = contextWarningThresholdsSchema.parse(options.warningThresholds ?? DEFAULT_CONTEXT_WARNING_THRESHOLDS);
+  }
+  getLLM() {
+    return null;
   }
   condense(view) {
     return view;
@@ -14050,6 +14072,27 @@ function startConversationSpan(sessionId, options) {
   if (resolved.observabilitySpanName && resolved.observabilitySpanName !== "conversation") startChildSpan(root, resolved.observabilitySpanName, resolved.observabilityTags);
   return root;
 }
+
+// src/conversation/lifecycle.ts
+var ConversationLifecycle = class {
+  cleanupState = "open";
+  get cleanupInitiated() {
+    return this.cleanupState !== "open";
+  }
+  get cleanupComplete() {
+    return this.cleanupState === "closed";
+  }
+  close() {
+    if (this.cleanupInitiated) return;
+    this.cleanupState = "closing";
+    try {
+      this.workspace?.registerCost(metricsSnapshot(this.state.stats).accumulated_cost);
+    } catch {
+    }
+    endRootSpan(this.rootSpan);
+    this.cleanupState = "closed";
+  }
+};
 function isTempFile(path4) {
   return extname(path4) === ".tmp";
 }
@@ -14765,10 +14808,9 @@ async function applyAgentStepBoundary(agent, state, callback) {
 }
 
 // src/conversation/local-conversation.ts
-var LocalConversation = class {
+var LocalConversation = class extends ConversationLifecycle {
   rootSpan;
   workspace;
-  closed = false;
   activeAgent;
   onStepBoundary;
   runInProgress = null;
@@ -14787,6 +14829,7 @@ var LocalConversation = class {
   conversationId;
   callContext;
   constructor(options) {
+    super();
     this.activeAgent = options.agent;
     this.onStepBoundary = options.onStepBoundary;
     this.conversationId = options.conversationId ?? randomUUID();
@@ -14797,15 +14840,6 @@ var LocalConversation = class {
     this.workspace = options.workspace;
     this.workspace?.registerConversation(this.conversationId);
     this.rootSpan = startConversationSpan(this.conversationId, options);
-  }
-  close() {
-    if (this.closed) return;
-    this.closed = true;
-    try {
-      this.workspace?.registerCost(metricsSnapshot(this.state.stats).accumulated_cost);
-    } catch {
-    }
-    endRootSpan(this.rootSpan);
   }
   getLLMCallContext() {
     return this.callContext;
@@ -15066,6 +15100,37 @@ function cancelledError(action) {
     classification: AGENT_OUTCOME
   });
 }
+var conversationRuntimeSchema = z.enum(["local", "docker"]);
+var worktreeBase = z.enum(["default_branch", "head", "ref"]).default("default_branch");
+var worktreeRef = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/u).nullable().default(null);
+var branchPrefix = z.string().regex(/^([A-Za-z0-9][A-Za-z0-9._/-]*)?$/u).default("openhands/");
+var memory = z.string().regex(/^\d+(\.\d+)? ?[kKmMgGtTpP]?[iI]?[bB]?$/u).nullable().default(null);
+var cpus = z.number().min(0.01).nullable().default(null);
+var browser = z.boolean().default(true);
+var conversationContainerOptionsSchema = z.strictObject({ memory, cpus, browser });
+var conversationWorktreeOptionsSchema = z.strictObject({
+  base: worktreeBase,
+  ref: worktreeRef,
+  branch_prefix: branchPrefix
+}).refine((value) => value.base !== "ref" || value.ref !== null, {
+  message: "A ref base needs a ref",
+  path: ["ref"]
+});
+function runtimeSetting(label, ...dependencies) {
+  return {
+    openhands_settings_section: { key: "runtime", label: "Runtime", variant: null },
+    openhands_settings: { label, prominence: "major", depends_on: dependencies, variant: null }
+  };
+}
+var runtimeSettingsFields = {
+  default_runtime: z.enum(["local", "worktree", "docker"]).default("local").meta(runtimeSetting("Default runtime")),
+  worktree_base: worktreeBase.meta(runtimeSetting("Create worktrees from", "default_runtime=worktree")),
+  worktree_base_ref: worktreeRef.meta(runtimeSetting("Ref", "default_runtime=worktree", "worktree_base=ref")),
+  worktree_branch_prefix: branchPrefix.meta(runtimeSetting("Branch name prefix", "default_runtime=worktree")),
+  container_memory: memory.meta(runtimeSetting("Container memory limit", "default_runtime=docker")),
+  container_cpus: cpus.meta(runtimeSetting("Container CPU limit", "default_runtime=docker")),
+  container_browser: browser.meta(runtimeSetting("Browser in containers", "default_runtime=docker"))
+};
 var metaProfileClassSchema = z.object({
   description: z.string(),
   model: z.string()
@@ -15484,11 +15549,15 @@ var OBSERVABILITY_SPAN_NAME_MAX_LENGTH = 128;
 var observabilitySpanNameSchema = z.string().min(1, "Observability span name must be a non-empty string").max(OBSERVABILITY_SPAN_NAME_MAX_LENGTH, `Observability span name exceeds maximum length of ${OBSERVABILITY_SPAN_NAME_MAX_LENGTH} characters`).regex(OBSERVABILITY_SPAN_NAME_PATTERN, "Observability span name may only contain letters, numbers, dots, underscores, colons, slashes, and hyphens");
 var conversationSettingsSchema = z.object({
   schema_version: settingsSchemaVersion(CONVERSATION_SETTINGS_SCHEMA_VERSION),
+  ...runtimeSettingsFields,
   max_iterations: z.number().int().min(1).default(500),
   observability_metadata: observabilityMetadataSchema.nullable().default(null),
   observability_tags: observabilityTagsSchema.nullable().default(null),
   observability_span_name: observabilitySpanNameSchema.nullable().default(null)
-}).strict();
+}).strict().refine((settings) => settings.worktree_base !== "ref" || settings.worktree_base_ref !== null, {
+  message: "Branching worktrees from a ref needs worktree_base_ref",
+  path: ["worktree_base_ref"]
+});
 var agentSettingsBaseFields = {
   schema_version: settingsSchemaVersion(AGENT_SETTINGS_SCHEMA_VERSION),
   mcp_config: z.unknown().nullable().default(null)
@@ -15633,10 +15702,10 @@ function normalizeUuid(value) {
 }
 
 // src/conversation/remote-conversation.ts
-var RemoteConversation = class _RemoteConversation {
+var titleGenerationPromptSchema = z.string().refine((prompt) => [...prompt].length <= 2e3, "Title prompt must contain at most 2000 characters").meta({ maxLength: 2e3 }).nullish();
+var RemoteConversation = class _RemoteConversation extends ConversationLifecycle {
   rootSpan;
   workspace;
-  closed = false;
   host;
   id;
   state;
@@ -15646,6 +15715,7 @@ var RemoteConversation = class _RemoteConversation {
   fetcher;
   apiKey;
   constructor(options) {
+    super();
     this.host = options.host.replace(/\/+$/, "");
     this.id = options.conversationId;
     this.state = options.state ?? new ConversationState();
@@ -15694,15 +15764,6 @@ var RemoteConversation = class _RemoteConversation {
     }
     conversation.state.executionStatus = status;
     return conversation;
-  }
-  close() {
-    if (this.closed) return;
-    this.closed = true;
-    try {
-      this.workspace?.registerCost(metricsSnapshot(this.state.stats).accumulated_cost);
-    } catch {
-    }
-    endRootSpan(this.rootSpan);
   }
   /** Explicit initial/reconciliation sync for direct synchronous proxy construction. */
   async syncEvents() {
@@ -15850,6 +15911,9 @@ function serializeCreateRequest(request, server) {
   }
   const fields2 = {
     worktree: request.worktree,
+    worktree_options: conversationWorktreeOptionsSchema.nullish().parse(request.worktreeOptions),
+    conversation_runtime: conversationRuntimeSchema.nullish().parse(request.conversationRuntime),
+    container: conversationContainerOptionsSchema.nullish().parse(request.container),
     initial_message: request.initialMessage,
     max_iterations: request.maxIterations ?? void 0,
     stuck_detection: request.stuckDetection,
@@ -15864,6 +15928,7 @@ function serializeCreateRequest(request, server) {
     autotitle: request.autotitle,
     title_llm_profile: request.titleLlmProfile,
     title: request.title,
+    prompt: titleGenerationPromptSchema.parse(request.prompt),
     persistence_dir: request.persistenceDir
   };
   for (const [key, value] of Object.entries(fields2)) {
@@ -16823,8 +16888,8 @@ async function finalizeLaunch(source2, runtime, options = {}) {
   const suffixes = [];
   if (options.loadMemory) {
     if (!runtime.loadMemory) throw new AgentLaunchError("Loading memory requires a native memory loader");
-    const memory = await runtime.loadMemory();
-    if (memory?.trim()) suffixes.push(memory.trim());
+    const memory2 = await runtime.loadMemory();
+    if (memory2?.trim()) suffixes.push(memory2.trim());
   }
   suffixes.push(additions?.system_message_suffix_append ?? "", ...options.extraSuffixes ?? []);
   for (const suffix of suffixes) {
@@ -18335,89 +18400,177 @@ function findMatchingBrace(text, openIndex) {
   return -1;
 }
 var execute = promisify(execFile);
-async function isCachedGitPinned(directory) {
+var fullSha = /^[a-f\d]{40}$/iu;
+var objectId = /^[a-f\d]{4,40}$/iu;
+var branchMarker = "openhands.requested-branch";
+var UnreachableRemoteError = class extends Error {
+};
+var UnavailableRefError = class extends Error {
+  constructor() {
+    super("Git cache checkout failed: requested ref is unavailable");
+  }
+};
+async function git(directory, ...args) {
   try {
-    await execute("git", ["-C", directory, "symbolic-ref", "--quiet", "HEAD"]);
-    return false;
+    const { stdout } = await execute("git", ["-c", "core.hooksPath=/dev/null", "-C", directory, ...args], {
+      timeout: 6e4,
+      maxBuffer: 8 * 1024 * 1024,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }
+    });
+    return stdout.trim();
   } catch {
-    await execute("git", ["-C", directory, "rev-parse", "--verify", "HEAD"]);
-    return true;
+    throw new Error(`Git cache ${args[0]} failed`);
   }
 }
+async function requestedCandidates(directory, ref) {
+  if (fullSha.test(ref)) return [];
+  const qualifier = /^(?:refs\/heads\/|refs\/remotes\/origin\/|origin\/)/u.exec(ref)?.[0];
+  const name = qualifier ? ref.slice(qualifier.length) : ref;
+  if (name === "HEAD" || name.startsWith("-")) throw new Error("Unsupported Git cache ref");
+  if (!qualifier && ref.startsWith("refs/")) {
+    await git(directory, "check-ref-format", ref);
+    return [ref.startsWith("refs/tags/") ? { source: ref, cached: ref } : { source: ref }];
+  }
+  await git(directory, "check-ref-format", `refs/heads/${name}`);
+  const branch = { source: `refs/heads/${name}`, cached: `refs/remotes/origin/${name}`, branch: name };
+  if (qualifier) return [branch];
+  const tag = `refs/tags/${name}`;
+  return [branch, { source: tag, cached: tag }];
+}
+async function cachedSelection(directory, candidates, ref) {
+  for (const candidate of candidates) {
+    if (!candidate.cached) continue;
+    if (await git(directory, "symbolic-ref", "-q", candidate.cached).catch(() => null)) continue;
+    const commit = await git(directory, "rev-parse", "--verify", "--end-of-options", `${candidate.cached}^{commit}`).catch(() => null);
+    if (commit) return { commit, ...candidate.branch ? { branch: candidate.branch } : {}, pinned: !candidate.branch };
+  }
+  if (objectId.test(ref)) {
+    const commit = await git(directory, "rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).catch(() => null);
+    if (commit?.startsWith(ref.toLowerCase())) return { commit, pinned: true };
+  }
+  return null;
+}
+async function isCachedGitPinned(directory, ref) {
+  try {
+    if (ref !== void 0) return (await cachedSelection(directory, await requestedCandidates(directory, ref), ref))?.pinned ?? false;
+    await git(directory, "rev-parse", "--verify", "HEAD");
+    return await git(directory, "symbolic-ref", "--quiet", "HEAD").then(() => false, () => true);
+  } catch {
+    return false;
+  }
+}
+async function advertisedRef(directory, candidates) {
+  const output = await git(directory, "ls-remote", "--refs", "origin", ...candidates.map((candidate) => candidate.source)).catch(() => {
+    throw new UnreachableRemoteError("Git cache fetch failed");
+  });
+  const names2 = new Set(output.split("\n").map((line) => line.split("	")[1]));
+  for (const candidate of candidates) {
+    if (candidate.cached && !names2.has(candidate.source)) await git(directory, "update-ref", "--no-deref", "-d", candidate.cached);
+  }
+  return candidates.find((candidate) => names2.has(candidate.source));
+}
+async function selectRef(directory, ref, options, followTags) {
+  const candidates = await requestedCandidates(directory, ref);
+  if (!options.update || fullSha.test(ref)) {
+    const cached = await cachedSelection(directory, candidates, ref);
+    if (cached) return cached;
+    if (!options.update) throw new UnavailableRefError();
+  }
+  let candidate;
+  if (candidates.length) {
+    try {
+      candidate = await advertisedRef(directory, candidates);
+    } catch (error) {
+      if (!(error instanceof UnreachableRemoteError) || options.strict) throw error;
+      const cached = await cachedSelection(directory, candidates, ref);
+      if (cached) return cached;
+      throw error;
+    }
+    if (!candidate && !objectId.test(ref)) throw new UnavailableRefError();
+  }
+  if (!candidate) {
+    try {
+      await git(directory, "fetch", "--no-tags", "origin", ref);
+      const commit2 = await git(directory, "rev-parse", "--verify", "FETCH_HEAD^{commit}");
+      if (commit2.startsWith(ref.toLowerCase())) return { commit: commit2, pinned: true };
+    } catch {
+      const shallow = await git(directory, "rev-parse", "--is-shallow-repository") === "true";
+      try {
+        await git(
+          directory,
+          "fetch",
+          ...shallow ? ["--unshallow"] : [],
+          "origin",
+          "+refs/heads/*:refs/remotes/origin/*",
+          "+refs/tags/*:refs/tags/*"
+        );
+      } catch {
+        if (options.strict) throw new Error("Git cache fetch failed");
+      }
+      const cached = await cachedSelection(directory, [], ref);
+      if (cached) return cached;
+    }
+    throw new UnavailableRefError();
+  }
+  try {
+    await git(directory, "fetch", "--refmap=", ...followTags ? [] : ["--no-tags"], "origin", candidate.source);
+  } catch (error) {
+    const rechecked = await advertisedRef(directory, [candidate]).catch((probeError) => {
+      if (probeError instanceof UnreachableRemoteError) return candidate;
+      throw probeError;
+    });
+    if (!rechecked) throw new UnavailableRefError();
+    const cached = !options.strict && await cachedSelection(directory, [rechecked], "");
+    if (cached) return cached;
+    throw error;
+  }
+  const commit = await git(directory, "rev-parse", "--verify", "FETCH_HEAD^{commit}").catch(() => null);
+  if (!commit) {
+    if (candidate.cached) await git(directory, "update-ref", "--no-deref", "-d", candidate.cached);
+    throw new UnavailableRefError();
+  }
+  if (candidate.cached) {
+    const object2 = await git(directory, "rev-parse", "--verify", "FETCH_HEAD");
+    await git(directory, "update-ref", "--no-deref", candidate.cached, object2);
+  }
+  return { commit, ...candidate.branch ? { branch: candidate.branch } : {}, pinned: candidate.source.startsWith("refs/tags/") };
+}
 async function cachedGitFetcher(url, destination, options) {
-  if (options.ref?.startsWith("-")) throw new Error("Git cache ref must not be an option");
   await mkdir(dirname(destination), { recursive: true });
   const lockStore = new LocalFileStore(dirname(destination));
   return lockStore.lockAsync(`.${basename(destination)}.git-cache.lock`, async () => {
-    const git = async (...args) => {
+    const existing = existsSync(join(destination, ".git"));
+    if (!existing) await git(dirname(destination), "clone", "--", url, destination);
+    const remembered = await git(destination, "config", "--get", branchMarker).catch(() => null);
+    const ref = options.ref || (options.update && remembered ? `refs/heads/${remembered}` : null);
+    if (ref) {
       try {
-        const { stdout } = await execute("git", ["-c", "core.hooksPath=/dev/null", "-C", destination, ...args], { timeout: 6e4, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-        return stdout.trim();
-      } catch {
-        throw new Error(`Git cache ${args[0] ?? "operation"} failed`);
-      }
-    };
-    const branch = async () => {
-      try {
-        return await git("symbolic-ref", "--quiet", "--short", "HEAD");
-      } catch {
-        return null;
-      }
-    };
-    const resetBranch = async () => {
-      const current = await branch();
-      if (current) {
-        try {
-          await git("reset", "--hard", `origin/${current}`);
-        } catch {
-        }
-      }
-    };
-    const checkout = async (ref) => {
-      await git("checkout", ref);
-      await resetBranch();
-    };
-    if (!existsSync(join(destination, ".git"))) {
-      try {
-        await execute("git", ["-c", "core.hooksPath=/dev/null", "clone", "--", url, destination], { timeout: 6e4, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-      } catch {
-        throw new Error("Git cache clone failed");
-      }
-      if (options.ref) await checkout(options.ref);
-      return git("rev-parse", "HEAD");
-    }
-    if (!options.update) {
-      if (options.ref) await checkout(options.ref);
-      return git("rev-parse", "HEAD");
-    }
-    if (options.ref) {
-      try {
-        await git("checkout", options.ref);
-        if (await branch() === null) return git("rev-parse", "HEAD");
-      } catch {
+        const selected = await selectRef(destination, ref, { ...options, update: options.update || !existing }, !options.ref);
+        await git(destination, "checkout", "--force", "--detach", selected.commit);
+        if (selected.branch) await git(destination, "config", "--local", branchMarker, selected.branch);
+        else if (remembered) await git(destination, "config", "--local", "--unset-all", branchMarker);
+        return selected.commit;
+      } catch (error) {
+        if (options.ref || options.strict || !(error instanceof UnavailableRefError)) throw error;
+        await git(destination, "config", "--local", "--unset-all", branchMarker);
       }
     }
-    try {
-      await git("fetch", "origin", "--tags");
-    } catch (error) {
-      if (options.strict) throw error;
-      return git("rev-parse", "HEAD");
-    }
-    if (options.ref) {
+    if (existing && options.update) {
       try {
-        await checkout(options.ref);
+        await git(destination, "fetch", "origin", "--tags");
       } catch (error) {
         if (options.strict) throw error;
+        return git(destination, "rev-parse", "HEAD");
       }
-    } else if (await branch()) await resetBranch();
-    else {
-      try {
-        const originHead = await git("symbolic-ref", "--short", "refs/remotes/origin/HEAD");
-        await checkout(originHead.replace(/^origin\//u, ""));
-      } catch {
+      const branch = await git(destination, "symbolic-ref", "--quiet", "--short", "HEAD").catch(() => null);
+      if (branch) await git(destination, "reset", "--hard", `refs/remotes/origin/${branch}`).catch(() => void 0);
+      else {
+        const defaultRef = await git(destination, "symbolic-ref", "refs/remotes/origin/HEAD").catch(() => null);
+        const commit = defaultRef?.startsWith("refs/remotes/origin/") ? await cachedSelection(destination, [{ source: defaultRef, cached: defaultRef }], "") : null;
+        if (commit) await git(destination, "checkout", "--force", "--detach", commit.commit);
       }
     }
-    return git("rev-parse", "HEAD");
+    return git(destination, "rev-parse", "HEAD");
   }, { recoverStaleLocks: false, timeoutSeconds: 65 });
 }
 var INITIAL_CWD2 = process.cwd();
@@ -21265,7 +21418,7 @@ async function repository(options, strict) {
   if (options.fetchRepository) return options.fetchRepository(url, ref, { strict });
   const destination = getCachePath(url, options.cacheDirectory ?? join(getUserPersistenceDir(), "skills", ".cache"));
   await cachedGitFetcher(url, destination, { ref, update: true, strict });
-  return { path: destination, pinned: await isCachedGitPinned(destination) };
+  return { path: destination, pinned: await isCachedGitPinned(destination, ref) };
 }
 async function syncPublicSkills(options = {}) {
   await repository(options, true);
@@ -21687,7 +21840,7 @@ async function isDirectory(path4) {
 // src/subagent/builtin-catalog.ts
 var builtinAgentSource = {
   "repository": "OpenHands/software-agent-sdk",
-  "commit": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
+  "commit": "9cb22f553b6cf0de2475563916eead4089b8a6c0",
   "factory": "openhands-tools/openhands/tools/preset/default.py::discover_builtin_agents",
   "files": {
     "openhands-tools/openhands/tools/preset/subagents/bash_runner.md": "6485915175e28dadc1371d68448a6371e353491896a4ef5eea0422425f12444c",
@@ -22722,6 +22875,33 @@ registerBuiltinResolver("task_tracker", (params, context) => {
 
 // src/tools/index.ts
 var execAsync = promisify(exec);
+var execFileAsync3 = promisify(execFile);
+function executable(file) {
+  try {
+    accessSync(file, constants$1.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+function runTerminal(command, options) {
+  if (process.env.OH_TERMINAL_PROCESS_PRIORITY?.trim().toLowerCase() === "none") return execAsync(command, options);
+  if (process.platform === "darwin" && executable("/usr/sbin/taskpolicy")) {
+    return execFileAsync3("/usr/sbin/taskpolicy", ["-c", "utility", "/bin/sh", "-c", command], options);
+  }
+  if (process.platform === "linux") {
+    const nice = (process.env.PATH ?? "/usr/bin:/bin").split(delimiter).map((dir) => resolve(dir, "nice")).find(executable);
+    if (nice) return execFileAsync3(nice, ["-n", "10", "/bin/sh", "-c", command], options);
+  }
+  const running = execAsync(command, options);
+  if (process.platform === "win32" && running.child.pid !== void 0) {
+    try {
+      setPriority(running.child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+    } catch {
+    }
+  }
+  return running;
+}
 var baseToolObservationSchema = z.object({ text: z.string(), is_error: z.boolean().default(false) }).strict();
 var terminalActionSchema = z.object({ command: z.string(), is_input: z.boolean().default(false), timeout: z.number().nonnegative().nullable().default(null), reset: z.boolean().default(false) }).strict();
 var terminalObservationSchema = baseToolObservationSchema.extend({ command: z.string().nullable().default(null), exit_code: z.number().nullable().default(null), timeout: z.boolean().default(false), metadata: terminalMetadataSchema.optional(), full_output_save_dir: z.string().nullable().optional() }).strict();
@@ -22745,7 +22925,7 @@ var TerminalExecutor = class {
     }
     const timeoutSeconds = parsed.timeout === null ? this.defaultTimeoutSeconds : parsed.timeout;
     try {
-      const { stdout, stderr } = await execAsync(parsed.command, { cwd: this.workingDir, timeout: timeoutSeconds * 1e3, maxBuffer: TERMINAL_MAX_BUFFER_BYTES });
+      const { stdout, stderr } = await runTerminal(parsed.command, { cwd: this.workingDir, timeout: timeoutSeconds * 1e3, maxBuffer: TERMINAL_MAX_BUFFER_BYTES });
       return this.observation({ text: `${stdout}${stderr}`, is_error: false, command: parsed.command, exit_code: 0, timeout: false });
     } catch (error) {
       const err = error;
@@ -23588,7 +23768,7 @@ function isExecError3(error) {
 
 // src/llm/verified-models.ts
 var VERIFIED_MODELS_PROVENANCE = {
-  "upstream_commit": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
+  "upstream_commit": "9cb22f553b6cf0de2475563916eead4089b8a6c0",
   "source_sha256": "b4cd26bbba23906a0b9937f7a1aaf8c5589cbf9e0a586972d58c65631402ffe4",
   "litellm_version": "1.93.0",
   "model_map_sha256": "cc1955f7f1cdc2cdd9ebf216e7eebbc90bbb3528b62439327f7e8b893eda7c12",
@@ -23954,8 +24134,8 @@ var VERIFIED_MODELS = {
 
 // src/llm/model-discovery-catalog.ts
 var MODEL_DISCOVERY_PROVENANCE = {
-  "upstream_commit": "33d8aa29c3078d074799e2fbf5e847aeb2d71360",
-  "uv_lock_sha256": "e62b05565d1fb465f252913e6e6fe2e699d107e08a0978222654c25a1a07c263",
+  "upstream_commit": "9cb22f553b6cf0de2475563916eead4089b8a6c0",
+  "uv_lock_sha256": "e8e0701196c3167f1aa66b4f1f991965a23c39ef0caaf9ba1a6602ee8c2140d5",
   "litellm_version": "1.93.0",
   "litellm_sdist_sha256": "140bf215e264c71601bca9c06d2436c5451bb59e1e195ea23fc2d3d87b6929ec",
   "source_sha256": {
@@ -28841,6 +29021,6 @@ function getSupportedLLMModels(options = {}) {
 // src/index.ts
 var VERSION = "0.4.0";
 
-export { AGENT_OUTCOME, AGENT_PROFILE_SCHEMA_VERSION, AGENT_SETTINGS_SCHEMA_VERSION, Agent, AgentContext, AgentControlledCondensationError, AgentDefinition, AgentFinishedCritic, AgentLaunchError, AgentResetCondenser, AnthropicMessagesClient, AsyncCallbackWrapper, AsyncProcessManager, BROWSER_TOOL_NAME, BUILTIN_AGENT_SOURCE, BUILT_IN_TOOLS, BUILT_IN_TOOL_FACTORIES, BrowserTool, CANCEL_TASK_TOOL_NAME, CLIENT_ID, CODEX_API_ENDPOINT, CONSENT_BANNER, CONTENT_POLICY_NUDGE, CONVERSATION_SETTINGS_SCHEMA_VERSION, CORRECTIVE_NUDGE, CancelTaskTool, ClassifyAndSwitchLLMTool, CondenseTool, CondenserCompletionCallbackError, ConversationState, CredentialStore, CriticBase, CriticResult, DEFAULT_CONTEXT_WARNING_THRESHOLDS, DEFAULT_EXEC_TOOL_NAMES, DEFAULT_MARKETPLACE_PATH, DEFAULT_OAUTH_PORT, DEFAULT_SYSTEM_MESSAGE, DEFAULT_TERMINAL_TIMEOUT_SECONDS, DEFAULT_TEXT_CONTENT_LIMIT, DEFAULT_TRUNCATE_NOTICE, DEFAULT_TRUNCATE_NOTICE_WITH_PERSIST, DELEGATION_TOOL_NAMES, DEVICE_CODE_TIMEOUT_SECONDS, DuplicateEventError, EVENTS_DIR, EVENT_FILE_PATTERN, EmptyPatchCritic, EventLog, ExtensionFetchError, FULL_STATE_KEY, FileEditorExecutor, FileEditorTool, FileEncodingManager, FinishTool, GIT_EMPTY_TREE_HASH, GeminiClient, GitChangeStatus, GitCommandError, GitError, GitPathError, GitRepositoryError, GlobExecutor, GlobTool, GrepExecutor, GrepTool, HookConfig, HookDecision, HookDefinition, HookExecutor, HookManager, HookMatcher, HookResult, HookEventType as HookTriggerEventType, HookType, ISSUER, InMemoryFileStore, InMemorySecretStore, InstallationInfo, InstallationMetadata, LAUNCH_FIELD_OWNERSHIP, LIST_TASKS_TOOL_NAME, LLMAuthenticationError, LLMBadRequestError, LLMBudgetExceededError, LLMCallContext, LLMConnectionError, LLMContentPolicyViolationError, LLMContextWindowExceedError, LLMHttpError, LLMMalformedConversationHistoryError, LLMRateLimitError, LLMResponseError, LLMSummarizingCondenser, LLMTimeoutError, LLMUsagePersistenceError, LLM_HISTORY_ORIGIN_KEY, LLM_METRICS_RESET_KEY, LLM_PROFILE_ID_PATTERN, LLM_USAGE_KEY, LOCK_FILE_NAME, LOCK_TIMEOUT_SECONDS, LaunchStoreError, LaunchedAgent, ListTasksTool, LocalConversation, LocalFileStore, LocalWorkspace, LogLevel, MAX_CMD_OUTPUT_SIZE, MAX_FILE_SIZE_FOR_GIT_DIFF, MCPError, MCPTimeoutError, MCPToolAction, MCPToolDefinition, MCPToolExecutor, MCPToolObservation, MODEL_DISCOVERY_PROVENANCE, MacOSKeychainSecretStore, ManipulationIndices, MemoryLRUCache, MetaProfileLimitExceeded, MetaProfileStore, MetaProfileStoreTimeoutError, NATIVE_TOOL_MODULE_QUALNAMES, N_CHAR_PREVIEW, NoCondensationAvailableError, NoOpCondenser, OAUTH_TIMEOUT_SECONDS, OAuthCredentials, OPENAI_CODEX_MODELS, OPENHANDS_KEYRING_SERVICE, OpenAIChatClient, OpenAIResponsesClient, OpenAISubscriptionAuth, PAUSE_TASK_TOOL_NAME, PUBLIC_SKILLS_REPO, ParallelToolExecutor, PassCritic, PauseTaskTool, PendingActionsQueue, PipelineCondenser, ProfileNotFound, RAW_LLM_FIELDS_IGNORED_WHEN_PROFILE_SELECTED, RESUME_TASK_TOOL_NAME, ROOT_PARENT_ID, RemoteConversation, RemoteWorkspace, RepoSource, ResolvedLaunch, ResumeTaskTool, RollingCondenser, RootSpan, SCHEDULE_TASK_TOOL_NAME, SECRET_KEY_PATTERNS, SEED_PROFILE_NAME, SEND_MESSAGE_TOOL_NAME, SENSITIVE_URL_PARAMS, SUB_AGENT_SCOPE_PARAM, SUB_AGENT_TOOL_NAME, SWITCH_LLM_TOOL_NAME, ScheduleTaskTool, SendMediaTool, SendMessageTool, Skill, StuckDetector, SubAgentScope, SwitchLLMTool, TASK_SCHEDULER_TOOL_FACTORIES, TaskTrackerExecutor, TaskTrackerTool, TerminalExecutor, TerminalTool, TestLLM, TestLLMExhaustedError, ThinkTool, ToolDefinition, ToolRegistry, UnresolvedProfileReferences, UpdateTaskTool, VERIFIED_ANTHROPIC_MODELS, VERIFIED_DEEPSEEK_MODELS, VERIFIED_DIGITALOCEAN_MODELS, VERIFIED_GEMINI_MODELS, VERIFIED_GLM_MODELS, VERIFIED_MINIMAX_MODELS, VERIFIED_MISTRAL_MODELS, VERIFIED_MODELS, VERIFIED_MODELS_PROVENANCE, VERIFIED_MOONSHOT_MODELS, VERIFIED_NVIDIA_MODELS, VERIFIED_OPENAI_MODELS, VERIFIED_OPENHANDS_MODELS, VERIFIED_OPENROUTER_MODELS, VERIFIED_QWEN_MODELS, VERSION, ValueError, View, acpAgentProfileSchema, acpAgentSettingsSchema, acpServerKindSchema, acpToolCallEventSchema, actionEventSchema, actionEventsFromMessage, agentErrorEventSchema, agentLaunchAdditionsSchema, agentProfileInfoSchema, agentProfileListResponseSchema, agentProfileSchema, agentResetCondenserSettingsSchema, agentSettingsSchema, anthropicCacheTtlSchema, applyLLMCallContextHeaders, assertSupportedResponseSchema, atomicWriteText, automationConversationKwargs, automationConversationOptions, automationConversationTags, automationObservabilityContext, automationObservabilityHeaders, baseObservationSchema, baseToolObservationSchema, browserActionSchema, browserObservationSchema, buildAnthropicMessagesBody, buildAuthorizeUrl, buildChatCompletionsBody, buildClassifierMessages, buildClassifierPrompt, buildCloneUrl, buildGeminiInteractionsBody, buildOpenAIResponsesBody, buildSeedProfile, cachedGitFetcher, cancellationToken, canonicalToolName, checkScheduleValue, classifyAndSwitchLLMActionSchema, classifyAndSwitchLLMObservationSchema, classifyAndSwitchLLMParamsSchema, classifyError, classifyResponse, cleanTraceMetadata, clearRawLlmFieldsWhenProfileSelected, condensationOperationFailureSchema, condensationRequestDetailsSchema, condensationRequestSchema, condensationRequirement, condensationResetSchema, condensationSchema, condensationSummaryEventSchema, condenseActionSchema, condenseObservationSchema, condenserSettingsSchema, contentSchema, contentToString, contextWarningThresholdsSchema, conversationErrorEventSchema, conversationExecutionStatus, conversationSettingsSchema, conversationStateUpdateEventSchema, createAnthropicClientFromProfile, createClientFromProfile, createGeminiClientFromProfile, createLlmUsageEvent, createMcpTools, createMetricsResetEvent, createOpenAIChatClientFromProfile, createOpenAIResponsesClientFromProfile, criticModeSchema, defaultAgentSettings, defaultCondenser, defaultMetaProfileDir, defaultObservabilitySpanNameFromEnv, defaultToolSpecs, detectFileEncoding, detectProviderFromBaseUrl, disableLogger, discoverAgents, discoverBuiltinAgents, dispatchLlmResponse, displayJson, dropRetiredToolSwitches, dumps, endRootSpan, ensureLlmHistoryOrigin, errorClassificationSchema, eventSchema, eventsToMessages, executeCommand, extractActionName, extractRepoName, failureActionSchema, failureKindSchema, fetchExtension, fetchWithResolution, fileEditorActionSchema, fileEditorObservationSchema, finalizeLaunch, finishActionSchema, foldRetiredToolSwitches, generatePKCE, getAgentFactory, getCachePath, getChangesInRepo, getClosestGitRepo, getCommitChanges, getCommitFileDiff, getCredentialsDir, getDisplayBaseRef, getEnv, getFactoryInfo, getGitChanges, getGitCommits, getGitDiff, getGitRepositoryMetadata, getLLMCallContext, getLlmApiKey, getLogger, getRegisteredAgentDefinitions, getReposContext, getShortestPrefixAboveTokenCount, getSuffixLengthForTokenReduction, getSupportedLLMModels, getToolCatalog, getToolModuleQualnames, getTotalTokenCount, getUserPersistenceDir, getValidRef, gitProviderRepositoryPageSchema, gitProviderRepositorySchema, globActionSchema, globObservationSchema, globalToolRegistry, grepActionSchema, grepMatchSchema, grepObservationSchema, handleDeprecatedModelFields, hardCondenserSettingsSchema, historyForProfile, hookEventSchema, hookEventTypeSchema, hookExecutionEventSchema, imageContent, imageContentSchema, inheritMcpConfig, injectSystemPrefix, inputMetadataSchema, interruptEventSchema, invalidatePublicSkillsCache, isAbsolutePathSource, isAcpPatchEdit, isCachedGitPinned, isContentPolicyViolation, isContextWindowExceeded, isConversationLocalTool, isConversationStateUpdateEvent, isEnabledFor, isGitUrl, isHostAbsolutePath, isLLMAuthenticationError, isLocalPathSource, isMessageEvent, isSecretKey, isTempFile, isToolAvailable, isTransientProviderError, keywordTriggerSchema, launchToolSpecs, legacyOrigin, listRegisteredTools, listTasksActionSchema, listUsableTools, llmCompletionLogEventSchema, llmCompletionResponseSchema, llmConvertibleEventSchema, llmHistoryOrigin, llmProfileIdSchema, llmProfileSchema, llmProfileSecretRef, llmProviderIdSchema, llmProviderSecretRef, llmResponseMetadataSchema, llmResponseType, llmSummarizingCondenserSettingsSchema, llmUsageSchema, loadAgentsFromDir, loadAgentsFromDirs, loadProjectAgents, loadPublicSkills, loadSkillsFromDir, loadUserAgents, loadUserSkills, loads, looksLikeMalformedConversationHistoryError, mapProviderException, materializeCondenser, materializeHardCondenser, maybeInitLaminar, maybeTruncate, mergeDuplicateTools, mergeObservabilityMetadata, mergeSkillsByName, messageEventSchema, messageSchema, messageToolCallSchema, metaProfileClassSchema, metaProfileLlmsSchema, metaProfileSchema, metricsSnapshot, noOpCondenserSettingsSchema, normalizeGitUrl, normalizeLaunchSource, normalizeMcpToolWire, normalizeToolSpecs, oauthCredentialsSchema, observabilityEnvKeys, observabilityHeaders, observabilityHeadersFromEnv, observabilityMetadataFromEnv, observabilityMetadataSchema, observabilityParentSpanContextFromEnv, observabilitySpanNameSchema, observabilityTagsFromEnv, observabilityTagsSchema, observationEventSchema, observe, openAiApiModeSchema, openHandsAgentProfileSchema, openHandsAgentSettingsSchema, pageIterator, parseClassIndex, parseDirectModel, parseExtensionSource, parseLlmResponseWithMetadata, parseSkillsMarketplace, pathMatchesGlob, pathTriggerSchema, pauseEventSchema, persistedToolSpecsSchema, posixPathName, previewLaunch, profileVerificationSettingsSchema, promptCacheRetentionSchema, providerResponseError, readLlmUsageEvent, reasoningEffortSchema, reasoningItemSchema, reasoningSummarySchema, recentMessagesText, redactTextSecrets, redactUrlCredentials, redactUrlCredentialsInText, redactUrlParams, redactedThinkingBlockSchema, reduceTextContent, registerAgent, registerAgentIfAbsent, registerBuiltinResolver, registerTool, registerToolFactory, rejectBuiltinParams, renderCondenserEvent, renderDirectPrompt, renderStaticSystemPrompt, renderSummarizingEventsPrompt, renderSummarizingPrompt, renderSummarizingSystemPrompt, resetAgentRegistryForTests, resolveConversationObservability, resolveLaunch, resolveLlmApiKeyRef, resolveLlmProfileApiKeyRef, resolveProviderFromProfile, resolveSettingsLaunch, resolveTool, resolveToolSpecs, restoreConversationState, resumeTranscriptEventSchema, runGitCommand, sanitizeOpenHandsMentions, sanitizedEnv, scheduleTaskActionSchema, scopeDelegationTools, sealToolCatalog, secretRefSchema, securityAnalysisEventSchema, sendMediaActionSchema, sendMessageActionSchema, sendMessageObservationSchema, setupLogging, shouldEnableObservability, skillResourcesSchema, skillSchema, skillsToPrompt, sourceTypeSchema, startChildSpan, startConversationSpan, startRootSpan, statsForEvents, statsSnapshot, streamingDeltaEventSchema, subAgentScopeSchema, switchLLMActionSchema, switchLLMObservationSchema, syncPublicSkills, systemPromptEventSchema, taskItemSchema, taskMutationActionSchema, taskTrackerActionSchema, taskTrackerObservationSchema, taskTriggerSchema, terminalActionSchema, terminalMetadataSchema, terminalObservationSchema, textContent, textContentSchema, thinkActionSchema, thinkingBlockSchema, throwProviderErrorWithMetadata, toCamelCase, toLLMMessage, toPosixPath, tokenEventSchema, toolAnnotationsSchema, toolPromptGuidance, toolSpecSchema, transformForSubscription, triggerSchema, truncateCondenserEvent, unsealToolCatalog, updateTaskActionSchema, userRejectObservationSchema, utcNow, validateAgentProfile, validateAgentSettings, validateConversationSettings, validateExtensionName, validateGitRepository, validateToolSpecsForPersistence, verbositySchema, withLLMCallContext, workspace };
+export { AGENT_OUTCOME, AGENT_PROFILE_SCHEMA_VERSION, AGENT_SETTINGS_SCHEMA_VERSION, Agent, AgentContext, AgentControlledCondensationError, AgentDefinition, AgentFinishedCritic, AgentLaunchError, AgentResetCondenser, AnthropicMessagesClient, AsyncCallbackWrapper, AsyncProcessManager, BROWSER_TOOL_NAME, BUILTIN_AGENT_SOURCE, BUILT_IN_TOOLS, BUILT_IN_TOOL_FACTORIES, BrowserTool, CANCEL_TASK_TOOL_NAME, CLIENT_ID, CODEX_API_ENDPOINT, CONSENT_BANNER, CONTENT_POLICY_NUDGE, CONVERSATION_SETTINGS_SCHEMA_VERSION, CORRECTIVE_NUDGE, CancelTaskTool, ClassifyAndSwitchLLMTool, CondenseTool, CondenserCompletionCallbackError, ConversationState, CredentialStore, CriticBase, CriticResult, DEFAULT_CONTEXT_WARNING_THRESHOLDS, DEFAULT_EXEC_TOOL_NAMES, DEFAULT_MARKETPLACE_PATH, DEFAULT_OAUTH_PORT, DEFAULT_SYSTEM_MESSAGE, DEFAULT_TERMINAL_TIMEOUT_SECONDS, DEFAULT_TEXT_CONTENT_LIMIT, DEFAULT_TRUNCATE_NOTICE, DEFAULT_TRUNCATE_NOTICE_WITH_PERSIST, DELEGATION_TOOL_NAMES, DEVICE_CODE_TIMEOUT_SECONDS, DuplicateEventError, EVENTS_DIR, EVENT_FILE_PATTERN, EmptyPatchCritic, EventLog, ExtensionFetchError, FULL_STATE_KEY, FileEditorExecutor, FileEditorTool, FileEncodingManager, FinishTool, GIT_EMPTY_TREE_HASH, GeminiClient, GitChangeStatus, GitCommandError, GitError, GitPathError, GitRepositoryError, GlobExecutor, GlobTool, GrepExecutor, GrepTool, HookConfig, HookDecision, HookDefinition, HookExecutor, HookManager, HookMatcher, HookResult, HookEventType as HookTriggerEventType, HookType, ISSUER, InMemoryFileStore, InMemorySecretStore, InstallationInfo, InstallationMetadata, LAUNCH_FIELD_OWNERSHIP, LIST_TASKS_TOOL_NAME, LLMAuthenticationError, LLMBadRequestError, LLMBudgetExceededError, LLMCallContext, LLMConnectionError, LLMContentPolicyViolationError, LLMContextWindowExceedError, LLMHttpError, LLMMalformedConversationHistoryError, LLMRateLimitError, LLMResponseError, LLMSummarizingCondenser, LLMTimeoutError, LLMUsagePersistenceError, LLM_HISTORY_ORIGIN_KEY, LLM_METRICS_RESET_KEY, LLM_PROFILE_ID_PATTERN, LLM_USAGE_KEY, LOCK_FILE_NAME, LOCK_TIMEOUT_SECONDS, LaunchStoreError, LaunchedAgent, ListTasksTool, LocalConversation, LocalFileStore, LocalWorkspace, LogLevel, MAX_CMD_OUTPUT_SIZE, MAX_FILE_SIZE_FOR_GIT_DIFF, MCPError, MCPTimeoutError, MCPToolAction, MCPToolDefinition, MCPToolExecutor, MCPToolObservation, MODEL_DISCOVERY_PROVENANCE, MacOSKeychainSecretStore, ManipulationIndices, MemoryLRUCache, MetaProfileLimitExceeded, MetaProfileStore, MetaProfileStoreTimeoutError, NATIVE_TOOL_MODULE_QUALNAMES, N_CHAR_PREVIEW, NoCondensationAvailableError, NoOpCondenser, OAUTH_TIMEOUT_SECONDS, OAuthCredentials, OPENAI_CODEX_MODELS, OPENHANDS_KEYRING_SERVICE, OpenAIChatClient, OpenAIResponsesClient, OpenAISubscriptionAuth, PAUSE_TASK_TOOL_NAME, PUBLIC_SKILLS_REPO, ParallelToolExecutor, PassCritic, PauseTaskTool, PendingActionsQueue, PipelineCondenser, ProfileNotFound, RAW_LLM_FIELDS_IGNORED_WHEN_PROFILE_SELECTED, RESUME_TASK_TOOL_NAME, ROOT_PARENT_ID, RemoteConversation, RemoteWorkspace, RepoSource, ResolvedLaunch, ResumeTaskTool, RollingCondenser, RootSpan, SCHEDULE_TASK_TOOL_NAME, SECRET_KEY_PATTERNS, SEED_PROFILE_NAME, SEND_MESSAGE_TOOL_NAME, SENSITIVE_URL_PARAMS, SUB_AGENT_SCOPE_PARAM, SUB_AGENT_TOOL_NAME, SWITCH_LLM_TOOL_NAME, ScheduleTaskTool, SendMediaTool, SendMessageTool, Skill, StuckDetector, SubAgentScope, SwitchLLMTool, TASK_SCHEDULER_TOOL_FACTORIES, TaskTrackerExecutor, TaskTrackerTool, TerminalExecutor, TerminalTool, TestLLM, TestLLMExhaustedError, ThinkTool, ToolDefinition, ToolRegistry, UnresolvedProfileReferences, UpdateTaskTool, VERIFIED_ANTHROPIC_MODELS, VERIFIED_DEEPSEEK_MODELS, VERIFIED_DIGITALOCEAN_MODELS, VERIFIED_GEMINI_MODELS, VERIFIED_GLM_MODELS, VERIFIED_MINIMAX_MODELS, VERIFIED_MISTRAL_MODELS, VERIFIED_MODELS, VERIFIED_MODELS_PROVENANCE, VERIFIED_MOONSHOT_MODELS, VERIFIED_NVIDIA_MODELS, VERIFIED_OPENAI_MODELS, VERIFIED_OPENHANDS_MODELS, VERIFIED_OPENROUTER_MODELS, VERIFIED_QWEN_MODELS, VERSION, ValueError, View, acpAgentProfileSchema, acpAgentSettingsSchema, acpServerKindSchema, acpToolCallEventSchema, actionEventSchema, actionEventsFromMessage, agentErrorEventSchema, agentLaunchAdditionsSchema, agentProfileInfoSchema, agentProfileListResponseSchema, agentProfileSchema, agentResetCondenserSettingsSchema, agentSettingsSchema, anthropicCacheTtlSchema, applyLLMCallContextHeaders, assertSupportedResponseSchema, atomicWriteText, automationConversationKwargs, automationConversationOptions, automationConversationTags, automationObservabilityContext, automationObservabilityHeaders, baseObservationSchema, baseToolObservationSchema, browserActionSchema, browserObservationSchema, buildAnthropicMessagesBody, buildAuthorizeUrl, buildChatCompletionsBody, buildClassifierMessages, buildClassifierPrompt, buildCloneUrl, buildGeminiInteractionsBody, buildOpenAIResponsesBody, buildSeedProfile, cachedGitFetcher, cancellationToken, canonicalToolName, checkScheduleValue, classifyAndSwitchLLMActionSchema, classifyAndSwitchLLMObservationSchema, classifyAndSwitchLLMParamsSchema, classifyError, classifyResponse, cleanTraceMetadata, clearRawLlmFieldsWhenProfileSelected, condensationOperationFailureSchema, condensationRequestDetailsSchema, condensationRequestSchema, condensationRequirement, condensationResetSchema, condensationSchema, condensationSummaryEventSchema, condenseActionSchema, condenseObservationSchema, condenserSettingsSchema, contentSchema, contentToString, contextWarningThresholdsSchema, conversationContainerOptionsSchema, conversationErrorEventSchema, conversationExecutionStatus, conversationRuntimeSchema, conversationSettingsSchema, conversationStateUpdateEventSchema, conversationWorktreeOptionsSchema, createAnthropicClientFromProfile, createClientFromProfile, createGeminiClientFromProfile, createLlmUsageEvent, createMcpTools, createMetricsResetEvent, createOpenAIChatClientFromProfile, createOpenAIResponsesClientFromProfile, criticModeSchema, defaultAgentSettings, defaultCondenser, defaultMetaProfileDir, defaultObservabilitySpanNameFromEnv, defaultToolSpecs, detectFileEncoding, detectProviderFromBaseUrl, disableLogger, discoverAgents, discoverBuiltinAgents, dispatchLlmResponse, displayJson, dropRetiredToolSwitches, dumps, endRootSpan, ensureLlmHistoryOrigin, errorClassificationSchema, eventSchema, eventsToMessages, executeCommand, extractActionName, extractRepoName, failureActionSchema, failureKindSchema, fetchExtension, fetchWithResolution, fileEditorActionSchema, fileEditorObservationSchema, finalizeLaunch, finishActionSchema, foldRetiredToolSwitches, generatePKCE, getActionMessage, getAgentFactory, getCachePath, getChangesInRepo, getClosestGitRepo, getCommitChanges, getCommitFileDiff, getCredentialsDir, getDisplayBaseRef, getEnv, getFactoryInfo, getGitChanges, getGitCommits, getGitDiff, getGitRepositoryMetadata, getLLMCallContext, getLlmApiKey, getLogger, getRegisteredAgentDefinitions, getReposContext, getShortestPrefixAboveTokenCount, getSuffixLengthForTokenReduction, getSupportedLLMModels, getToolCatalog, getToolModuleQualnames, getTotalTokenCount, getUserPersistenceDir, getValidRef, gitProviderRepositoryPageSchema, gitProviderRepositorySchema, globActionSchema, globObservationSchema, globalToolRegistry, grepActionSchema, grepMatchSchema, grepObservationSchema, handleDeprecatedModelFields, hardCondenserSettingsSchema, historyForProfile, hookEventSchema, hookEventTypeSchema, hookExecutionEventSchema, imageContent, imageContentSchema, inheritMcpConfig, injectSystemPrefix, inputMetadataSchema, interruptEventSchema, invalidatePublicSkillsCache, isAbsolutePathSource, isAcpPatchEdit, isCachedGitPinned, isContentPolicyViolation, isContextWindowExceeded, isConversationLocalTool, isConversationStateUpdateEvent, isEnabledFor, isGitUrl, isHostAbsolutePath, isLLMAuthenticationError, isLocalPathSource, isMessageEvent, isSecretKey, isTempFile, isToolAvailable, isTransientProviderError, keywordTriggerSchema, launchToolSpecs, legacyOrigin, listRegisteredTools, listTasksActionSchema, listUsableTools, llmCompletionLogEventSchema, llmCompletionResponseSchema, llmConvertibleEventSchema, llmHistoryOrigin, llmProfileIdSchema, llmProfileSchema, llmProfileSecretRef, llmProviderIdSchema, llmProviderSecretRef, llmResponseMetadataSchema, llmResponseType, llmSummarizingCondenserSettingsSchema, llmUsageSchema, loadAgentsFromDir, loadAgentsFromDirs, loadProjectAgents, loadPublicSkills, loadSkillsFromDir, loadUserAgents, loadUserSkills, loads, looksLikeMalformedConversationHistoryError, mapProviderException, materializeCondenser, materializeHardCondenser, maybeInitLaminar, maybeTruncate, mergeDuplicateTools, mergeObservabilityMetadata, mergeSkillsByName, messageEventSchema, messageSchema, messageToolCallSchema, metaProfileClassSchema, metaProfileLlmsSchema, metaProfileSchema, metricsSnapshot, noOpCondenserSettingsSchema, normalizeGitUrl, normalizeLaunchSource, normalizeMcpToolWire, normalizeToolSpecs, oauthCredentialsSchema, observabilityEnvKeys, observabilityHeaders, observabilityHeadersFromEnv, observabilityMetadataFromEnv, observabilityMetadataSchema, observabilityParentSpanContextFromEnv, observabilitySpanNameSchema, observabilityTagsFromEnv, observabilityTagsSchema, observationEventSchema, observe, openAiApiModeSchema, openHandsAgentProfileSchema, openHandsAgentSettingsSchema, pageIterator, parseClassIndex, parseDirectModel, parseExtensionSource, parseLlmResponseWithMetadata, parseSkillsMarketplace, pathMatchesGlob, pathTriggerSchema, pauseEventSchema, persistedToolSpecsSchema, posixPathName, previewLaunch, profileVerificationSettingsSchema, promptCacheRetentionSchema, providerResponseError, readLlmUsageEvent, reasoningEffortSchema, reasoningItemSchema, reasoningSummarySchema, recentMessagesText, redactTextSecrets, redactUrlCredentials, redactUrlCredentialsInText, redactUrlParams, redactedThinkingBlockSchema, reduceTextContent, registerAgent, registerAgentIfAbsent, registerBuiltinResolver, registerTool, registerToolFactory, rejectBuiltinParams, renderCondenserEvent, renderDirectPrompt, renderStaticSystemPrompt, renderSummarizingEventsPrompt, renderSummarizingPrompt, renderSummarizingSystemPrompt, resetAgentRegistryForTests, resolveConversationObservability, resolveLaunch, resolveLlmApiKeyRef, resolveLlmProfileApiKeyRef, resolveProviderFromProfile, resolveSettingsLaunch, resolveTool, resolveToolSpecs, restoreConversationState, resumeTranscriptEventSchema, runGitCommand, sanitizeOpenHandsMentions, sanitizedEnv, scheduleTaskActionSchema, scopeDelegationTools, sealToolCatalog, secretRefSchema, securityAnalysisEventSchema, sendMediaActionSchema, sendMessageActionSchema, sendMessageObservationSchema, setupLogging, shouldEnableObservability, skillResourcesSchema, skillSchema, skillsToPrompt, sourceTypeSchema, startChildSpan, startConversationSpan, startRootSpan, statsForEvents, statsSnapshot, streamingDeltaEventSchema, subAgentScopeSchema, switchLLMActionSchema, switchLLMObservationSchema, syncPublicSkills, systemPromptEventSchema, taskItemSchema, taskMutationActionSchema, taskTrackerActionSchema, taskTrackerObservationSchema, taskTriggerSchema, terminalActionSchema, terminalMetadataSchema, terminalObservationSchema, textContent, textContentSchema, thinkActionSchema, thinkingBlockSchema, throwProviderErrorWithMetadata, titleGenerationPromptSchema, toCamelCase, toLLMMessage, toPosixPath, tokenEventSchema, toolAnnotationsSchema, toolPromptGuidance, toolSpecSchema, transformForSubscription, triggerSchema, truncateCondenserEvent, unsealToolCatalog, updateTaskActionSchema, userRejectObservationSchema, utcNow, validateAgentProfile, validateAgentSettings, validateConversationSettings, validateExtensionName, validateGitRepository, validateToolSpecsForPersistence, verbositySchema, withLLMCallContext, workspace };
 //# sourceMappingURL=index.mjs.map
 //# sourceMappingURL=index.mjs.map

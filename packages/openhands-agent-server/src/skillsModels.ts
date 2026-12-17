@@ -22,6 +22,9 @@ export const skillInfoSchema = z.object({
   triggers: z.array(z.string()).default([]), source: z.string().nullable().default(null), description: z.string().nullable().default(null),
   is_agentskills_format: z.boolean().default(false), disable_model_invocation: z.boolean().default(false),
 }).strict();
+export const skillCatalogResponseSchema = z.object({
+  skills: z.array(skillInfoSchema.extend({ origin: z.enum(['public', 'user']) })),
+}).strict();
 export const skillsResponseSchema = z.object({ skills: z.array(skillInfoSchema), sources: z.record(z.string(), z.number().int().nonnegative()).default({}) }).strict();
 export const syncResponseSchema = z.object({ status: z.enum(['success', 'error']), message: z.string() }).strict();
 export const installSkillRequestSchema = z.object({ source: z.string().min(1), ref: z.string().nullable().default(null), repo_path: z.string().nullable().default(null), force: z.boolean().default(false) }).strict();

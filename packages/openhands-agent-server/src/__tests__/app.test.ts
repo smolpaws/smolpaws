@@ -12,6 +12,7 @@ import { createAgentServerApp } from '../app.js';
 import { SkillsCatalogService } from '../skillsService.js';
 import { BashEventService } from '../bashService.js';
 import { getDefaultConfig } from '../config.js';
+import { EventService } from '../eventService.js';
 import { leaseFileName } from '../conversationLease.js';
 import { PubSub, type Subscriber } from '../pubSub.js';
 import { conversationSecretRef } from '../conversationSecrets.js';
@@ -723,6 +724,95 @@ describe('createAgentServerApp', () => {
   });
 
 
+
+  test.each(['events', 'bash-events'])('releases the %s subscription if the peer disconnects during setup', async route => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'socket-setup-'));
+    const { app } = await createAgentServerApp({ agentFactory, secretStore: new InMemorySecretStore(),
+      config: { conversationsPath: path.join(root, 'conversations'), statePath: path.join(root, 'state'),
+        bashEventsPath: path.join(root, 'bash'), workspaceRoot: root } });
+    const service: { subscribeToEvents(subscriber: Subscriber<unknown>): Promise<string>; unsubscribeFromEvents(id: string): Promise<boolean> } =
+      route === 'events' ? EventService.prototype : BashEventService.prototype;
+    const subscribe = service.subscribeToEvents;
+    const subscribed = deferred<string>();
+    const resume = deferred();
+    // Hold the real subscription ID until the server has observed the disconnect.
+    const setup = vi.spyOn(service, 'subscribeToEvents').mockImplementationOnce(async function (this: typeof service, subscriber) {
+      const id = await subscribe.call(this, subscriber);
+      subscribed.resolve(id);
+      await resume.promise;
+      return id;
+    });
+    const unsubscribe = vi.spyOn(service, 'unsubscribeFromEvents');
+    let socket: WebSocket | undefined;
+    try {
+      const start = await app.inject({ method: 'POST', url: '/api/conversations', payload: {} });
+      const endpoint = route === 'events' ? `events/${start.json().id}` : 'bash-events';
+      const host = await app.listen({ host: '127.0.0.1', port: 0 });
+      socket = new WebSocket(`${host.replace('http:', 'ws:')}/sockets/${endpoint}`);
+      await waitForWebSocketOpen(socket);
+      const id = await subscribed.promise;
+      const peer = [...app.websocketServer.clients][0]!;
+      const closed = new Promise<void>(resolve => peer.once('close', () => resolve()));
+      socket.close();
+      await closed;
+      resume.resolve();
+      await expect.poll(() => unsubscribe.mock.calls).toEqual([[id]]);
+    } finally {
+      resume.resolve();
+      setup.mockRestore();
+      unsubscribe.mockRestore();
+      socket?.close();
+      await app.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test('reports an event socket error and keeps the subscription usable', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'event-socket-error-'));
+    const errorLogger = { error: vi.fn() };
+    const { app, conversationService } = await createAgentServerApp({ agentFactory, errorLogger,
+      config: { conversationsPath: root }, secretStore: new InMemorySecretStore() });
+    let socket: WebSocket | undefined;
+    try {
+      const start = await app.inject({ method: 'POST', url: '/api/conversations', payload: {} });
+      const id = start.json<{ id: string }>().id;
+      await app.listen({ host: '127.0.0.1', port: 0 });
+      const address = app.server.address();
+      if (!address || typeof address === 'string') throw new Error('Expected TCP address');
+      socket = new WebSocket(`ws://127.0.0.1:${address.port}/sockets/events/${id}`);
+      const ready = waitForWebSocketJson<{ key?: string }>(socket, event => event.key === 'full_state');
+      await ready;
+      const service = await conversationService.getEventService(id);
+      if (!service) throw new Error('Expected event service');
+      vi.spyOn(service, 'sendMessage').mockRejectedValueOnce(new Error('temporary subscription failure'));
+      const error = waitForWebSocketJson<{ kind?: string; detail?: string }>(socket, event => event.kind === 'ServerErrorEvent');
+      const message = JSON.stringify({ role: 'user', content: 'hello', run: false });
+      socket.send(message);
+      expect((await error).detail).toBe('temporary subscription failure');
+      expect(errorLogger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ error: expect.objectContaining({ code: 'Error' }) }), 'error_in_subscription');
+      const next = waitForWebSocketJson<{ kind?: string }>(socket, event => event.kind === 'MessageEvent');
+      socket.send(message);
+      expect((await next).kind).toBe('MessageEvent');
+
+      const peer = [...app.websocketServer.clients][0];
+      if (!peer) throw new Error('Expected server-side socket');
+      const unsubscribe = vi.spyOn(service, 'unsubscribeFromEvents');
+      vi.spyOn(service, 'sendMessage').mockRejectedValueOnce(new Error('second subscription failure'));
+      vi.spyOn(peer, 'send').mockImplementationOnce((_data, callback) => {
+        if (typeof callback === 'function') callback(new Error('connection lost'));
+      });
+      const closed = new Promise<void>(resolve => socket!.addEventListener('close', () => resolve(), { once: true }));
+      socket.send(message);
+      await closed;
+      await expect.poll(() => unsubscribe.mock.calls.length).toBe(1);
+      expect(errorLogger.error).toHaveBeenCalledTimes(1);
+    } finally {
+      socket?.close();
+      await app.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 
   test('accepts WebSocket session API key as the first message', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'openhands-agent-server-'));
