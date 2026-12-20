@@ -18771,6 +18771,9 @@ var DEVICE_CODE_TIMEOUT_SECONDS = 900;
 var OAUTH_TIMEOUT_SECONDS = 300;
 var DEFAULT_OAUTH_PORT = 1455;
 var OPENAI_CODEX_MODELS = [
+  "gpt-6.3-astra",
+  "gpt-6.2-sol",
+  "gpt-6.2-astra",
   "gpt-6-astra",
   "gpt-6.1-sol",
   "gpt-6-sol",
@@ -23796,6 +23799,7 @@ var VERIFIED_MODELS_PROVENANCE = {
   ]
 };
 var VERIFIED_OPENAI_MODELS = [
+  "gpt-6.3-astra",
   "gpt-6.1-sol",
   "gpt-6-sol",
   "gpt-6-luna",
@@ -24024,6 +24028,7 @@ var VERIFIED_MODELS = {
     "claude-fable-5"
   ],
   "openai": [
+    "gpt-6.3-astra",
     "gpt-6.1-sol",
     "gpt-6-sol",
     "gpt-6-luna",
