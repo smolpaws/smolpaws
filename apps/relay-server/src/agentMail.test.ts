@@ -103,34 +103,56 @@ test('subscribes before paginated catch-up, ignores old/unsafe mail and deduplic
   } finally { controller.abort(); await listener; }
 });
 
-test('a mail wake survives reopening the queue and runs the existing conversation once', async () => {
-  const sdk = createRequire(import.meta.url)('../../../packages/openhands-agent-server/vendor/openhands-agent/dist/index.cjs') as typeof Sdk;
-  const root = mkdtempSync(join(tmpdir(), 'mail-wake-'));
-  const file = join(root, 'relay.db');
-  const server = await createRelayServerApp({
-    config: { conversationsPath: join(root, 'conversations'), statePath: join(root, 'state'),
-      bashEventsPath: join(root, 'bash'), workspaceRoot: root, sessionApiKey: 'fixture' },
-    secretStore: new sdk.InMemorySecretStore(),
-    agentFactory: () => new sdk.Agent({ llm: sdk.TestLLM.fromMessages([
-      sdk.messageSchema.parse({ role: 'assistant', content: 'Mail noticed' }),
-    ]) }),
-  }, new TaskScheduler(join(root, 'scheduler.db')));
-  let db = new Database(file);
-  try {
-    const baseUrl = await server.app.listen({ host: '127.0.0.1', port: 0 });
-    const client = new HttpAgentServerClient({ baseUrl, sessionApiKey: 'fixture',
-      createDefaults: { workspace: { kind: 'LocalWorkspace', working_dir: root } } });
-    const binding = await new MessageRelay(new MessageWorkStore(db), client).resolveLane(lane);
-    assert.equal(mailIntake(db, 'owner')(inbox, 'letter'), true);
-    db.close();
-    db = new Database(file);
-    assert.equal(mailIntake(db, 'owner')(inbox, 'letter'), false);
-    const relay = new MessageRelay(new MessageWorkStore(db), client);
-    assert.equal((await relay.integrateNextIntake('worker')).kind, 'integrated');
-    assert.equal((await relay.integrateNextIntake('worker')).kind, 'idle');
-    await (await server.conversationService.getEventService(binding.conversationId))!.whenIdle();
-    const { items } = await client.searchEvents(binding.conversationId, null, 50);
-    assert.equal(items.filter(event => event.kind === 'MessageEvent' && event.source === 'user').length, 1);
-    assert.match(JSON.stringify(items), /Mail noticed/);
-  } finally { db.close(); await server.app.close(); rmSync(root, { recursive: true, force: true }); }
-});
+for (const rejectWake of [false, true]) {
+  test(rejectWake ? 'a rejected mail wake stays visible without blocking WhatsApp after restart'
+    : 'a mail wake survives reopening the queue and runs the existing conversation once', async () => {
+    const sdk = createRequire(import.meta.url)('../../../packages/openhands-agent-server/vendor/openhands-agent/dist/index.cjs') as typeof Sdk;
+    const root = mkdtempSync(join(tmpdir(), 'mail-wake-'));
+    const file = join(root, 'relay.db');
+    const server = await createRelayServerApp({
+      config: { conversationsPath: join(root, 'conversations'), statePath: join(root, 'state'),
+        bashEventsPath: join(root, 'bash'), workspaceRoot: root, sessionApiKey: 'fixture' },
+      secretStore: new sdk.InMemorySecretStore(),
+      agentFactory: () => new sdk.Agent({ llm: sdk.TestLLM.fromMessages([
+        sdk.messageSchema.parse({ role: 'assistant', content: 'Message received' }),
+      ]) }),
+    }, new TaskScheduler(join(root, 'scheduler.db')));
+    let db = new Database(file);
+    try {
+      const baseUrl = await server.app.listen({ host: '127.0.0.1', port: 0 });
+      const client = new HttpAgentServerClient({ baseUrl, sessionApiKey: 'fixture',
+        createDefaults: { workspace: { kind: 'LocalWorkspace', working_dir: root } } });
+      const store = new MessageWorkStore(db);
+      const relay = new MessageRelay(store, client);
+      const binding = await relay.resolveLane(lane);
+      assert.equal(mailIntake(db, 'owner')(inbox, 'letter'), true);
+      let failedId: string | undefined;
+      if (rejectWake) {
+        await relay.acceptInbound(lane, { sourceMessageId: 'human', content: 'hello from WhatsApp' });
+        const unauthorized = new HttpAgentServerClient({ baseUrl, sessionApiKey: 'wrong' });
+        const failure = await new MessageRelay(store, unauthorized).integrateNextIntake('worker');
+        assert.equal(failure.kind, 'failed');
+        assert.match(failure.error, /401/);
+        failedId = failure.workId;
+      }
+      db.close();
+      db = new Database(file);
+      assert.equal(mailIntake(db, 'owner')(inbox, 'letter'), false);
+      const reopened = new MessageWorkStore(db);
+      const restarted = new MessageRelay(reopened, client);
+      assert.equal((await restarted.integrateNextIntake('worker')).kind, 'integrated');
+      assert.equal((await restarted.integrateNextIntake('worker')).kind, 'idle');
+      if (failedId) {
+        const failed = reopened.getWork(failedId);
+        assert.equal(failed?.state, 'failed');
+        assert.match(failed.lastError ?? '', /401/);
+        assert.equal(failed.attempts, 1);
+      }
+      await (await server.conversationService.getEventService(binding.conversationId))!.whenIdle();
+      const { items } = await client.searchEvents(binding.conversationId, null, 50);
+      assert.equal(items.filter(event => event.kind === 'MessageEvent' && event.source === 'user').length, 1);
+      assert.match(JSON.stringify(items), rejectWake ? /hello from WhatsApp/ : /AUTOMATIC AGENTMAIL NOTIFICATION/);
+      assert.match(JSON.stringify(items), /Message received/);
+    } finally { db.close(); await server.app.close(); rmSync(root, { recursive: true, force: true }); }
+  });
+}
