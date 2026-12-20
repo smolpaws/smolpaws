@@ -55,8 +55,17 @@ export class SkillsCatalogService {
 
   private async publicSkills(marketplacePath: string | null): Promise<readonly Skill[]> {
     if (this.options.loadPublic) return this.options.loadPublic(marketplacePath);
-    return loadPublicSkills({ ...this.options.publicOptions, marketplacePath, cacheDirectory: this.options.publicOptions?.cacheDirectory ?? this.cacheDir,
-      fetchRepository: async (_url, _ref, { strict }) => { const directory = await this.updateRepository(strict); return { path: directory, pinned: await isCachedGitPinned(directory) }; } });
+    const { publicOptions, updateRepository } = this.options;
+    const fetchRepository: PublicSkillsOptions['fetchRepository'] = updateRepository
+      ? async (_url, ref, { strict }) => {
+        const directory = await updateRepository(strict);
+        return { path: directory, pinned: await isCachedGitPinned(directory, ref) };
+      }
+      : publicOptions?.fetchRepository;
+    return loadPublicSkills({
+      ...publicOptions, marketplacePath, cacheDirectory: publicOptions?.cacheDirectory ?? this.cacheDir,
+      ...(fetchRepository ? { fetchRepository } : {}),
+    });
   }
 
   private async userSkills(): Promise<readonly Skill[]> {

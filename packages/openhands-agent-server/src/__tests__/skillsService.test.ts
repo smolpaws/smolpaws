@@ -57,6 +57,25 @@ async function catalog(directory: string, entries: unknown[] = [{ name: 'demo', 
   await writeFile(path.join(directory, 'marketplaces/default.json'), JSON.stringify({ name: 'fixture', owner: { name: 'Fixture' }, plugins: entries, skills: [{ name: 'demo', source: 'wrong-duplicate' }, { name: 'standalone', source: 'github:fixture/skills/standalone' }] }));
 }
 describe('shared skills catalog', () => {
+  it('uses the pinned identity reported by an injected catalog source without probing its directory as a Git checkout', async () => {
+    const root = await fixture();
+    const repo = path.join(root, 'export');
+    await skill(path.join(repo, 'skills/demo'));
+    const fetchRepository = vi.fn(async () => ({ path: repo, pinned: true }));
+    const service = new SkillsCatalogService({
+      stateDir: root, workspaceRoot: root, userDirectories: [],
+      publicOptions: { repoUrl: root, ref: 'v1', fetchRepository },
+    });
+    let now = 1234;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      expect((await service.discoverProfileCatalog()).publicSkillNames).toEqual(['demo']);
+      now += 60_001;
+      expect((await service.discoverProfileCatalog()).publicSkillNames).toEqual(['demo']);
+      expect(fetchRepository).toHaveBeenCalledOnce();
+    } finally { clock.mockRestore(); }
+  });
+
   it('loads one coherent public/user snapshot, applies user precedence and excludes shadowed public names', async () => {
     const root = await fixture(); const loadPublic = vi.fn(async () => [definition('public'), definition('shared', 'public')]);
     const loadUser = vi.fn(async () => [definition('user'), definition('shared', 'user')]);

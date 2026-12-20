@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { conversationExecutionStatus, createMetricsResetEvent, metricsSnapshot, statsForEvents, type SecretStore, type ObservabilityRuntime } from '@smolpaws/openhands-agent';
+import { AgentLaunchError, conversationExecutionStatus, createMetricsResetEvent, metricsSnapshot, statsForEvents, type SecretStore, type ObservabilityRuntime } from '@smolpaws/openhands-agent';
 
 import { RunAdmission, type RunSlot } from './runAdmission.js';
 import { ConversationLease, ConversationLeaseHeldError, defaultLeaseTtlMs, leaseFileName, leaseLockFileName } from './conversationLease.js';
@@ -22,8 +22,20 @@ import {
   type UpdateConversationRequest,
   type Event,
   messageFromSendRequest,
+  conversationCreationFields,
   startConversationRequestSchema,
 } from './models.js';
+
+const newConversationRequestSchema = startConversationRequestSchema.extend(conversationCreationFields);
+
+export class UnsupportedConversationRuntimeError extends Error {
+  constructor() { super('This server only runs local conversations'); }
+}
+
+function requireSupportedWorkspace(request: StartConversationRequest): StartConversationRequest {
+  if (request.worktree) throw new AgentLaunchError('This server cannot provision a conversation worktree');
+  return request;
+}
 
 export interface ConversationServiceOptions {
   readonly maxConcurrentRuns?: number;
@@ -73,17 +85,23 @@ export class ConversationService {
     prepareRequest?: () => StartConversationRequest | Promise<StartConversationRequest>,
   ): Promise<{ readonly info: ConversationInfo; readonly isNew: boolean }> {
     await this.readyPromise;
-    const normalize = (input: StartConversationRequest): StartConversationRequest => startConversationRequestSchema.parse({
-      ...input,
-      ...((input.persistence_dir === undefined || input.persistence_dir === null || input.persistence_dir === 'workspace/conversations') && this.options.persistenceDir !== undefined ? { persistence_dir: this.options.persistenceDir } : {}),
-    });
+    const normalize = (input: StartConversationRequest): StartConversationRequest => {
+      const parsed = newConversationRequestSchema.parse({
+        ...input,
+        ...((input.persistence_dir === undefined || input.persistence_dir === null || input.persistence_dir === 'workspace/conversations') && this.options.persistenceDir !== undefined ? { persistence_dir: this.options.persistenceDir } : {}),
+      });
+      if (parsed.conversation_runtime === 'docker') throw new UnsupportedConversationRuntimeError();
+      return parsed;
+    };
     const request = normalize(requestInput);
     const id = request.id ?? request.conversation_id ?? randomUUID();
     // Profile resolution belongs to admitted creation. Reattachment uses the
     // committed snapshot even when its original catalog entry no longer exists.
-    const create = async (slot: RunSlot) => this.createConversation(
-      prepareRequest === undefined ? request : normalize(await prepareRequest()), id, slot,
-    );
+    const create = async (slot: RunSlot) => {
+      let candidate = requireSupportedWorkspace(request);
+      if (prepareRequest !== undefined) candidate = requireSupportedWorkspace(normalize(await prepareRequest()));
+      return this.createConversation(candidate, id, slot);
+    };
     this.assertOpen();
     if (this.conversations.has(id)) {
       return this.withLifecycle(id, async () => {

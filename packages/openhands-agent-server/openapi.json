@@ -799,6 +799,17 @@
                       "type": "string",
                       "const": "local"
                     },
+                    "available_conversation_runtimes": {
+                      "default": [],
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "local",
+                          "docker"
+                        ]
+                      }
+                    },
                     "app_backend_ingress_url": {
                       "default": null,
                       "anyOf": [
@@ -872,6 +883,7 @@
                     "usable_tools",
                     "capabilities",
                     "conversation_runtime",
+                    "available_conversation_runtimes",
                     "app_backend_ingress_url",
                     "runtime_idle_timeout_seconds",
                     "max_foreground_terminal_timeout_seconds",
@@ -1082,6 +1094,17 @@
                       "type": "string",
                       "const": "local"
                     },
+                    "available_conversation_runtimes": {
+                      "default": [],
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "local",
+                          "docker"
+                        ]
+                      }
+                    },
                     "app_backend_ingress_url": {
                       "default": null,
                       "anyOf": [
@@ -1155,6 +1178,7 @@
                     "usable_tools",
                     "capabilities",
                     "conversation_runtime",
+                    "available_conversation_runtimes",
                     "app_backend_ingress_url",
                     "runtime_idle_timeout_seconds",
                     "max_foreground_terminal_timeout_seconds",
@@ -2345,6 +2369,111 @@
                   "worktree": {
                     "default": false,
                     "type": "boolean"
+                  },
+                  "prompt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "conversation_runtime": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "local",
+                          "docker"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "container": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "memory": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^\\d+(\\.\\d+)? ?[kKmMgGtTpP]?[iI]?[bB]?$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "cpus": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0.01
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "browser": {
+                            "default": true,
+                            "type": "boolean"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "worktree_options": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "base": {
+                            "default": "default_branch",
+                            "type": "string",
+                            "enum": [
+                              "default_branch",
+                              "head",
+                              "ref"
+                            ]
+                          },
+                          "ref": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "branch_prefix": {
+                            "default": "openhands/",
+                            "type": "string",
+                            "pattern": "^([A-Za-z0-9][A-Za-z0-9._/-]*)?$"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "secrets": {
                     "type": "object",
@@ -10982,6 +11111,112 @@
                   "required": [
                     "skills",
                     "sources"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skills/catalog": {
+      "get": {
+        "tags": [
+          "Skills"
+        ],
+        "summary": "List skills available to profile launches",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "skills": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "repo",
+                              "knowledge",
+                              "agentskills"
+                            ]
+                          },
+                          "content": {
+                            "type": "string"
+                          },
+                          "triggers": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "source": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "description": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "is_agentskills_format": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "disable_model_invocation": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "public",
+                              "user"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "content",
+                          "triggers",
+                          "source",
+                          "description",
+                          "is_agentskills_format",
+                          "disable_model_invocation",
+                          "origin"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "skills"
                   ],
                   "additionalProperties": false
                 }
