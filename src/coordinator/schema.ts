@@ -89,6 +89,9 @@ export function applySchema(db: Database.Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS intake_commands (
     work_id TEXT PRIMARY KEY REFERENCES work(id), command_json TEXT NOT NULL,
     status TEXT NOT NULL, attempt_deadline TEXT
+  );
+  CREATE TABLE IF NOT EXISTS best_effort_intakes (
+    work_id TEXT PRIMARY KEY REFERENCES work(id) ON DELETE CASCADE
   )`);
 }
 

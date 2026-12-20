@@ -208,8 +208,10 @@ export class MessageWorkStore {
       // A replay must not change the original intent, including promoting ordinary text to a command.
       if (existing) return mapWork(existing);
       if (input.command !== undefined && input.command.kind !== 'condense') throw new Error('Unsupported relay command');
+      if (input.bestEffort && input.command) throw new Error('Relay commands cannot be best-effort');
       const row = this.insertWork('intake', { sourceKey: input.sourceKey, laneKey,
         agentEventId: input.agentEventId, payload: input.payload }, now);
+      if (input.bestEffort) this.db.prepare('INSERT INTO best_effort_intakes (work_id) VALUES (?)').run(row.id);
       if (input.command !== undefined) this.db.prepare("INSERT INTO intake_commands VALUES (?, ?, 'pending', NULL)")
         .run(row.id, JSON.stringify(input.command));
       return row;
@@ -346,6 +348,9 @@ export class MessageWorkStore {
                WHERE w2.lane_key = r.lane_key AND w2.kind = r.kind
                  AND w2.sequence < r.sequence
                  AND w2.state NOT IN (${RESOLVED_LIST})
+                 AND NOT (w2.state='failed' AND EXISTS (
+                   SELECT 1 FROM best_effort_intakes WHERE work_id=w2.id
+                 ))
              )
            ORDER BY r.available_at ASC, r.sequence ASC
            LIMIT 8`,
@@ -609,13 +614,14 @@ export class MessageWorkStore {
     return res.changes === 1 ? 'ready' : null;
   }
 
-  /** Operator repair: return a blocking terminal item to `ready` for another attempt. */
+  /** Only blocking failures can be retried in place: later work may already have passed a notification. */
   requeue(id: string, now: Date | number): WorkState | null {
     const res = this.db
       .prepare(
         `UPDATE work SET state='ready', available_at=@now, send_attempted=0, claim_owner=NULL,
            claim_until=NULL, generation=generation+1, updated_at=@now
-         WHERE id=@id AND state IN ('failed','delivery_unknown')`,
+         WHERE id=@id AND state IN ('failed','delivery_unknown')
+           AND NOT EXISTS (SELECT 1 FROM best_effort_intakes WHERE work_id=work.id)`,
       )
       .run({ id, now: iso(now) });
     return res.changes === 1 ? 'ready' : null;

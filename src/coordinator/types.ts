@@ -11,10 +11,7 @@ import type { RelayCommand } from './relayCommands.js';
 
 export type WorkKind = 'intake' | 'delivery';
 
-/**
- * Work lifecycle states (ADR Fig 2). `delivery_unknown` is delivery-only.
- * Terminal-resolved states are `done` and `failed`; everything else blocks the lane head.
- */
+/** Work lifecycle states (ADR Fig 2). `delivery_unknown` is delivery-only. */
 export type WorkState =
   | 'ready'
   | 'claimed'
@@ -25,9 +22,8 @@ export type WorkState =
   | 'skipped';
 
 /**
- * States that no longer block later work in the same lane/kind. Per the ADR crash matrix, `failed` and
- * `delivery_unknown` keep blocking the lane ("no silent overtaking") until an operator explicitly skips
- * or repairs them — so only `done` and `skipped` resolve a lane.
+ * These states always release the lane. A failed intake releases it only if explicitly
+ * accepted as best-effort; it remains visible for audit and late receipt reconciliation.
  */
 export const RESOLVED_STATES: readonly WorkState[] = ['done', 'skipped'];
 
@@ -100,6 +96,8 @@ export interface LaneBinding {
 
 /** Input to accept an intake work item. */
 export interface IntakeInput {
+  /** Trusted notifications only: release the lane on terminal failure, never during retry. */
+  bestEffort?: boolean;
   /** Trusted bridge intent; never inferred from the stored message content. */
   command?: RelayCommand;
   /** Stable platform message identity used to build the unique intake source_key. */

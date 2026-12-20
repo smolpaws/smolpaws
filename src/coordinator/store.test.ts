@@ -466,6 +466,51 @@ test('settle(done) records the external message id', () => {
   assert.equal(store.getWork(claim!.row.id)?.externalMessageId, 'slack-ts-123');
 });
 
+test('only terminal best-effort failures release the lane; replay cannot change the policy', () => {
+  const db = new Database(':memory:');
+  try {
+    const store = new MessageWorkStore(db, { ...POLICY, maxAttempts: 2 });
+    const { laneKey } = bind(store, at(0));
+    const wake = store.acceptIntake(laneKey, { sourceKey: 'wake', agentEventId: 'w', payload: 'wake', bestEffort: true }, at(0));
+    const human = { sourceKey: 'human', agentEventId: 'h', payload: '[AUTOMATIC AGENTMAIL NOTIFICATION]' };
+    store.acceptIntake(laneKey, human, at(1));
+    store.acceptIntake(laneKey, { ...human, bestEffort: true }, at(2));
+    store.acceptIntake(laneKey, { sourceKey: 'later', agentEventId: 'l', payload: 'later' }, at(3));
+    const first = store.claimReady('worker', at(4), 'intake')!;
+    assert.equal(first.row.id, wake.id);
+    assert.equal(store.settle(first, { kind: 'retry' }, at(4)), 'retry_wait');
+    assert.equal(store.claimReady('other', at(5), 'intake'), null);
+    store.reconcile(at(1004));
+    const retry = store.claimReady('worker', at(1004), 'intake')!;
+    assert.equal(store.claimReady('other', at(1005), 'intake'), null);
+    assert.equal(store.settle(retry, { kind: 'retry', error: 'unavailable' }, at(1006)), 'failed');
+    const next = store.claimReady('worker', at(1007), 'intake')!;
+    assert.equal(next?.row.sourceKey, 'human');
+    assert.equal(store.getWork(wake.id)?.lastError, 'unavailable');
+    assert.equal(store.requeue(wake.id, at(1008)), null);
+    store.settle(next, { kind: 'fail' }, at(1009));
+    assert.equal(store.claimReady('worker', at(1010), 'intake'), null);
+  } finally { db.close(); }
+});
+
+test('a late receipt can still confirm a failed best-effort intake after the lane moves on', () => {
+  const { store, db } = newStore();
+  try {
+    const { laneKey, conversationId } = bind(store, at(0));
+    const input = { sourceKey: 'notice', agentEventId: 'n', payload: 'wake', bestEffort: true };
+    assert.throws(() => store.acceptIntake(laneKey, { ...input, command: { kind: 'condense' } }, at(0)), /command/);
+    const wake = store.acceptIntake(laneKey, input, at(0));
+    store.acceptIntake(laneKey, { sourceKey: 'human', agentEventId: 'h', payload: 'hello' }, at(1));
+    store.settle(store.claimReady('w', at(2), 'intake')!, { kind: 'retry' }, at(2));
+    store.reconcile(at(1002));
+    const retry = store.claimReady('w', at(1002), 'intake')!;
+    assert.ok(store.settleIntakeReceipt(retry, { state: 'failed', error: 'unconfirmed' }, at(1003)));
+    assert.equal(store.claimReady('w', at(1004), 'intake')?.row.sourceKey, 'human');
+    store.acknowledgeProcessedIntake(conversationId, input.agentEventId, at(1005));
+    assert.equal(store.getWork(wake.id)?.state, 'done');
+  } finally { db.close(); }
+});
+
 test('a failed head blocks the lane until an operator skips it', () => {
   const { store } = newStore();
   const binding = bind(store, at(0));
