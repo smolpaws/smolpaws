@@ -18,11 +18,11 @@ export interface SocketRouteDeps {
 }
 
 export function registerSocketRoutes(app: FastifyInstance, deps: SocketRouteDeps): void {
-  app.get('/sockets/events/:conversation_id', { websocket: true }, (socket, request) => {
-    void handleEventsSocket(socket as SocketLike, request, deps);
+  app.get('/sockets/events/:conversation_id', { websocket: true }, (socket: SocketLike, request) => {
+    void handleEventsSocket(socket, request, deps);
   });
-  app.get('/sockets/bash-events', { websocket: true }, (socket, request) => {
-    void handleBashEventsSocket(socket as SocketLike, request, deps);
+  app.get('/sockets/bash-events', { websocket: true }, (socket: SocketLike, request) => {
+    void handleBashEventsSocket(socket, request, deps);
   });
 }
 

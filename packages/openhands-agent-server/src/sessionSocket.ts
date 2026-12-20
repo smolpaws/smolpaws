@@ -47,8 +47,8 @@ export interface SessionSocketDeps {
 }
 
 export function registerSessionSocket(app: FastifyInstance, deps: SessionSocketDeps): void {
-  app.get('/sockets/session/:conversation_id', { websocket: true }, (socket, request) => {
-    void handleSessionSocket(socket as SocketLike, request, deps.config, deps.conversationService);
+  app.get('/sockets/session/:conversation_id', { websocket: true }, (socket: SocketLike, request) => {
+    void handleSessionSocket(socket, request, deps.config, deps.conversationService);
   });
 }
 
