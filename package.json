@@ -29,6 +29,7 @@
     "email:deploy": "npm --prefix apps/email run deploy",
     "email:test": "npm --prefix apps/email run test",
     "coordinator:test": "tsx --test src/coordinator/*.test.ts",
+    "agentmail:local": "node --import tsx/esm apps/relay-server/src/runAgentMail.ts",
     "heartbeat:local": "./scripts/run-local-heartbeat.sh",
     "heartbeat:launchagent:install": "./scripts/install-local-heartbeat-launchagent.sh",
     "heartbeat:launchagent:remove": "./scripts/remove-local-heartbeat-launchagent.sh",
@@ -54,6 +55,7 @@
     "pino": "^9.6.0",
     "pino-pretty": "^13.0.0",
     "qrcode-terminal": "^0.12.0",
+    "ws": "^8.23.1",
     "zod": "^4.3.6"
   },
   "devDependencies": {
@@ -61,6 +63,7 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/node": "^22.10.0",
     "@types/qrcode-terminal": "^0.12.2",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"
   },
