@@ -143,6 +143,7 @@ npm run dev          # Run with hot reload
 npm run build        # Compile TypeScript
 npm run github:dev   # Run the GitHub Worker locally
 npm run relay-server:start # Run the shared product host locally
+npm run agentmail:local # Queue inbound AgentMail wakes for WhatsApp Main
 npm run ci --prefix packages/openhands-agent-server  # Validate vendored SDK provenance, server review, API parity, tests, and build
 npm --prefix apps/discord run test  # Run Discord ingress regression tests
 npm run email:test   # Run Resend email ingress tests
